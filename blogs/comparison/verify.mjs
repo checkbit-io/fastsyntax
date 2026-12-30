@@ -170,7 +170,8 @@ for (const p of ["clean_get", "clean_post_1kb", "clean_pregate_triggered", "atta
   assert.ok(rows.every((r) => r.p50 > 0 && r.p99 >= r.p50 && r.loadedRam > 0));
 }
 
-// 10. Anti-distraction 4-approach benchmark & One-Shot Holdout Suite F exact reconciliation
+// 10. Anti-distraction 4-approach benchmark, figure ordering & One-Shot Holdout Suite F exact reconciliation
+assert.ok(HTML.indexOf("Figure 6") < HTML.indexOf("Figure 7"), "Figure 6 must appear before Figure 7 in index.html");
 const decoyRows = sim.getDecoyComparisonRows("decoyRecall");
 assert.equal(decoyRows.length, 6);
 const winner = decoyRows.find((r) => r.key === "winner_local_tcn");

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Inside a 112 KB neural firewall: the math behind FastSyntax</title>
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <nav class="topbar">
@@ -49,7 +49,7 @@
         Two quick pieces of terminology make the rest of this guide easy to read. First, we refer to each individual unpacked input field (a query value, a JSON string, a cookie, or a URL path) as a <strong>leaf</strong>. Second, all weights and trees are compiled into one binary file (<code>checkbit-syntax-v12.cbsx</code>, our compact <code>CBSX v6</code> bundle format), where neural weights are stored as compact 8-bit integers (<strong>INT8</strong>) instead of standard 32-bit floating-point numbers (<strong>FP32</strong>). All kilobyte figures below use binary kilobytes (<code>1 KB = 1,024 bytes</code>), so the entire file totals <strong>114,254 bytes (111.58 KB)</strong> and fits inside a modern CPU’s L2 cache.
       </p>
       <p>
-        Throughout this essay, we also cite real blind-test failure boundaries from three held-out benchmark suites: <strong>Suite A</strong> (unseen OWASP APIs, evasions, and security guides), <strong>Suite D</strong> (cross-dataset blind web traffic and gray-box stress tests), and <strong>Suite E</strong> (a 3,675-request cold blind suite frozen before training began). Hover any block in the binary map below for exact sizes, or click it to jump straight to that primitive.
+        Throughout this essay, we also cite real blind-test failure boundaries from held-out benchmark suites: <strong>Suite A</strong> (unseen OWASP APIs, evasions, and security guides), <strong>Suite D</strong> (cross-dataset blind web traffic and gray-box stress tests), <strong>Suite E</strong> (a 3,675-request cold blind suite frozen before training began), plus <strong>DecoyBench</strong> (1,000 adversarial decoy-distraction probes) and <strong>Holdout Suite F</strong> (a 1,200-request one-shot long-field holdout used to verify our zero-retrain inference upgrade in Section 8). Hover any block in the binary map below for exact sizes, or click it to jump straight to that primitive.
       </p>
 
       <div class="figure-card">
@@ -483,10 +483,10 @@ Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
         Return now to the distraction attack that broke Figure 1. Whenever a hand-crafted heuristic picks a single 512-byte slice from a long field, an attacker can fill the first 2 KB with loud, harmless fake code and slip a quiet shell command past the tail. Once a leaf exceeds <strong>384 bytes</strong>, FastSyntax replaces that single spotlight with a zero-retraining inference architecture that adds <strong>zero bytes</strong> to the 114,254-byte model.
       </p>
       <p>
-        The first temptation is obvious: run our translation-invariant 3-block dilated causal TCN across the entire token sequence (up to 2,048 tokens) and take one <strong>Global Max Pool</strong> over all positions. When we tested that directly on a 600-attack decoy suite, recall did not go up. It <em>collapsed</em> from <strong>77.2% down to 57.7%</strong>. Because the 48 neural channels were trained on 96-token slices, taking a maximum across 2,048 tokens lets thousands of decoy tokens saturate benign-morphology channels and drown out the quiet exploit.
+        The first temptation is obvious: run our translation-invariant 3-block dilated causal TCN across the entire token sequence (up to 2,048 tokens) and take one <strong>Global Max Pool</strong> over all positions. When we tested that directly on <strong>DecoyBench</strong> (600 disguised decoy attacks and 400 long noisy benign fields), recall did not go up. It <em>collapsed</em> from <strong>77.2% down to 57.7%</strong>. Because the 48 neural channels were trained on 96-token slices, taking a maximum across 2,048 tokens lets thousands of decoy tokens saturate benign-morphology channels and drown out the quiet exploit.
       </p>
       <p>
-        The fix exploits convolution geometry cleanly. After collapsing repetitive or numbered decoy blocks in <code>O(N)</code> before sensors run, FastSyntax executes the three TCN blocks <strong>once</strong> across the token stream in linear <code>O(T)</code> time, preserving genuine 53-token causal left context with zero mid-tag slicing. Instead of one giant global max, it evaluates the tiny attention+max pooling and MLP head over overlapping <strong>96-token local windows</strong> (<code>stride = 48</code>), staying 100% inside the model’s training distribution. Whenever an AST or DFA sensor flags a narrow exploit span inside noisy prose, it also pools a <strong>32-token fine window</strong> directly off the precomputed TCN tensor at zero extra convolution cost. To close truncation cliffs on long non-repetitive fields while bounding multi-field CPU floods, a shared <strong>2,048-token per-request rollover cap</strong> runs up to <code>1,536</code> head tokens plus a dedicated <code>512</code>-token tail horizon across up to 4 long leaves.
+        The fix exploits convolution geometry cleanly. After collapsing repetitive or numbered decoy blocks in <code>O(N)</code> before sensors run, FastSyntax executes the three TCN blocks <strong>once</strong> across the token stream in linear <code>O(T)</code> time, preserving genuine 53-token causal left context with zero mid-tag slicing. Instead of one giant global max, it evaluates the tiny attention+max pooling and MLP head over overlapping <strong>96-token local windows</strong> (<code>stride = 48</code>), staying 100% inside the model’s training distribution. Whenever an AST or DFA sensor flags a narrow exploit span inside noisy prose, it also pools a <strong>32-token fine window</strong> directly off the precomputed TCN tensor at zero extra convolution cost. To close truncation cliffs on long non-repetitive fields while bounding multi-field CPU floods, a shared <strong>2,048-token per-request rollover cap</strong> (where unused token budget from shorter fields rolls over to longer ones) runs up to <code>1,536</code> head tokens plus a dedicated <code>512</code>-token tail horizon across up to 4 long leaves. To verify zero-retrain generalization without tuning bias, we also sealed an untouched one-shot <strong>Holdout Suite F</strong> (700 unseen attacks behind 3 KB to 8 KB decoys and 500 long benign documents up to 16 KB), reaching <strong>92.7%</strong> attack recall (649/700 after the rollover cap; 650/700 or 92.9% pre-cap).
       </p>
       <p>
         Taking the maximum score across <code>M</code> windows introduces a textbook statistical hazard: the <strong>multiple-comparisons problem</strong><sup class="ref"><a href="#ref-12">[12]</a></sup>. On a long benign document, testing 40 windows gives random fluctuations 40 chances to cross the block threshold. Under the Bonferroni bound, subtracting a damped log factor (<code>-0.55 · ln(M)</code>, damped below <code>1.0</code> because 50%-overlapping windows are correlated) suppresses false spikes. Yet counting <em>every</em> window creates a subtle attacker loophole: prepending 2,000 tokens of plain, boring English prose yields <code>M ≈ 41</code> windows and earns a free <code>-2.04</code> logit discount! Switching to <strong>active-window counting (<code>M_eff</code>)</strong> counts only non-inert windows containing real syntax triggers or elevated activation. Plain-prose padding earns zero free discount, while genuinely syntax-rich benign documents still receive multiple-testing protection.
@@ -510,7 +510,7 @@ Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
         <div class="figure-label">Figure 8 · Anti-Distraction Local Pooling &amp; Active-Window Bonferroni Lab</div>
         <div class="figure-title">Why Local 96-Token Pooling Beats Global Max and How M_eff Stops Padding Games</div>
         <div class="figure-desc">
-          Left: trace token coverage, local windows, and measured frozen-weight recall as decoy syntax grows from 0.5 KB to 6.0 KB. Right: compare naive Bonferroni (<code>-0.55 ln M</code>, red dashed) against active-window Bonferroni (<code>-0.55 ln M_eff</code>, green solid).
+          Left: drag from 0.1 KB to 6.0 KB to watch short fields succeed before breaking under Peak 512 B and Global Max while Local Pool holds firm. Right: compare naive Bonferroni (<code>-0.55 ln M</code>, red dashed) against active-window Bonferroni (<code>-0.55 ln M_eff</code>, green solid) against an illustrative calibrated log-odds block threshold (<code>0.20 ≈ ln(0.55 / 0.45)</code>).
         </div>
         <div class="verdict-banner" id="fig8-verdict-banner"></div>
         <div class="split-grid">
@@ -520,7 +520,7 @@ Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
             <div class="segmented" id="fig8-pool-mode" style="margin-bottom:10px"></div>
             <div class="slider-row">
               <label for="fig8-decoy-slider">Decoy prefix:</label>
-              <input id="fig8-decoy-slider" type="range" min="0.5" max="6.0" step="0.5" value="2.5" />
+              <input id="fig8-decoy-slider" type="range" min="0.1" max="6.0" step="0.1" value="2.5" />
               <span class="slider-val" id="fig8-decoy-val">2.5 KB decoy</span>
             </div>
             <div class="svg-stage" id="fig8-pool-svg"></div>
@@ -604,7 +604,7 @@ Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
             </tr>
             <tr>
               <td><strong>Local TCN Pool + Active Bonferroni</strong><br/>(leaves &gt; 384 B, 0 B added, 2,048-tok cap)</td>
-              <td>97.3% DecoyBench, 85.0% Suite E 2 KB pad, 92.7%–92.9% one-shot Holdout F, 51× faster on 16 KB repetitive stress, flat 10.5 ms on 4×4 KB floods.</td>
+              <td>97.3% DecoyBench, 85.0% Suite E 2 KB pad, 92.7%–92.9% one-shot Holdout F, 51× faster on 16 KB repetitive stress, 10.5 ms median (16.9 ms max) on 4×4 KB floods.</td>
               <td>Suites A–C FPR ticks from 7.1% to 7.9%; raw HTML/log JSON blobs need watch mode; &gt; 6 KB uncollapsed middle dead zone and /api/v2 path prior await full-sequence retraining.</td>
             </tr>
           </tbody>
@@ -633,7 +633,7 @@ Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
         <li id="ref-9">Wolpert, D. H.: <em>Stacked Generalization</em> (Out-of-Fold Stacking, Neural Networks, 5(2), 241-259, 1992).</li>
         <li id="ref-10">Friedman, J. H.: <em>Greedy Function Approximation: A Gradient Boosting Machine</em>, Annals of Statistics, 29(5), 1189-1232 (2001).</li>
         <li id="ref-11">Platt, J. C.: <em>Probabilistic Outputs for Support Vector Machines and Comparisons to Regularized Likelihood Methods</em> (1999); Neyman, J. &amp; Pearson, E. S., <em>On the Problem of the Most Efficient Tests of Statistical Hypotheses</em> (1933).</li>
-        <li id="ref-12">Bonferroni, C. E.: <em>Teoria statistica delle classi e calcolo delle probabilità</em>, Pubblicazioni del R Istituto Superiore di Scienze Economiche e Commerciali di Firenze, Vol. 8, pp. 3-62 (1936).</li>
+        <li id="ref-12">Bonferroni, C. E.: <em>Teoria statistica delle classi e calcolo delle probabilità</em>, Pubblicazioni del R. Istituto Superiore di Scienze Economiche e Commerciali di Firenze, Vol. 8, pp. 3-62 (1936).</li>
       </ol>
     </section>
 
@@ -644,7 +644,7 @@ Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
   </main>
 
   <script src="vendor/d3.v7.min.js"></script>
-  <script src="model_data.global.js?v=3"></script>
-  <script type="module" src="app.js?v=3"></script>
+  <script src="model_data.global.js?v=4"></script>
+  <script type="module" src="app.js?v=4"></script>
 </body>
 </html>

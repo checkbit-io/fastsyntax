@@ -1,5 +1,5 @@
-import { EXPERIMENT_DATA } from "./data.js?v=18";
-import sim from "./simulators.js?v=18";
+import { EXPERIMENT_DATA } from "./data.js?v=19";
+import sim from "./simulators.js?v=19";
 
 const d3 = window.d3;
 const DATA = window.EXPERIMENT_DATA || EXPERIMENT_DATA;
@@ -1871,7 +1871,7 @@ const FIG7_METRICS = {
     unit: "%",
     higherIsBetter: true,
     domainMax: 100,
-    subtitle: "600 disguised decoy payloads (bare unpadded baseline = 100.0%). Higher is better.",
+    subtitle: "600 decoy payloads (bare unpadded baseline = 100%). Higher is better.",
     mobileSubtitle: "600 decoy payloads (bare = 100%). Higher is better.",
     fmt: (v) => `${v.toFixed(1)}%`,
   },
@@ -1889,7 +1889,7 @@ const FIG7_METRICS = {
     unit: " ms",
     higherIsBetter: false,
     domainMax: 18,
-    subtitle: "Single-thread median latency on 16 KB repetitive decoy storms. Lower is better.",
+    subtitle: "Single-thread median latency on 16 KB decoy storms. Lower is better.",
     mobileSubtitle: "16 KB repetitive decoy p50. Lower is better.",
     fmt: (v) => (v < 1 ? `${Math.round(v * 1000)} µs` : `${v.toFixed(2)} ms`),
   },
@@ -1898,7 +1898,7 @@ const FIG7_METRICS = {
     unit: "%",
     higherIsBetter: false,
     domainMax: 12,
-    subtitle: "Stateless false-positive rate on 1,503 benign requests across Suites A-C. Lower is better.",
+    subtitle: "Stateless FPR on 1,503 benign requests (Suites A-C). Lower is better.",
     mobileSubtitle: "Suites A-C benign FPR (1,503). Lower is better.",
     fmt: (v) => `${v.toFixed(1)}%`,
   },
@@ -2011,12 +2011,19 @@ function renderFig7() {
         .text(`${tv}${meta.unit}`);
     });
 
+    const validVals = rows.filter((r) => r.value !== null && r.value !== undefined).map((r) => r.value);
+    const bestVal = meta.higherIsBetter ? Math.max(...validVals) : Math.min(...validVals);
+
     rows.forEach((d, i) => {
       const cy = padT + i * rowH + rowH / 2;
-      const isWinner = d.key === "winner_local_tcn";
+      const isShipped = d.key === "winner_local_tcn";
+      const isBestOnMetric = d.value !== null && d.value !== undefined && d.value === bestVal;
+      const isFprTradeoff = fig7Metric === "suitesAcFpr" && isShipped;
+      const barCol = isFprTradeoff ? "#f59e0b" : isBestOnMetric && fig7Metric === "suitesAcFpr" ? "#10b981" : d.color;
+      const lblCol = isFprTradeoff ? "#fbbf24" : isBestOnMetric ? "#34d399" : "#e2e8f0";
       const g = svg.append("g").style("cursor", "pointer");
 
-      if (isWinner) {
+      if (isBestOnMetric) {
         g.append("rect")
           .attr("x", 2)
           .attr("y", padT + i * rowH + 2)
@@ -2025,15 +2032,24 @@ function renderFig7() {
           .attr("rx", 6)
           .attr("fill", "rgba(16,185,129,0.08)")
           .attr("stroke", "rgba(16,185,129,0.32)");
+      } else if (isFprTradeoff) {
+        g.append("rect")
+          .attr("x", 2)
+          .attr("y", padT + i * rowH + 2)
+          .attr("width", W - 4)
+          .attr("height", rowH - 4)
+          .attr("rx", 6)
+          .attr("fill", "rgba(245,158,11,0.07)")
+          .attr("stroke", "rgba(245,158,11,0.35)");
       }
 
       g.append("text")
         .attr("x", padL - 10)
         .attr("y", cy + 4)
         .attr("text-anchor", "end")
-        .attr("fill", isWinner ? "#ecfdf5" : "#cbd5e1")
+        .attr("fill", isBestOnMetric ? "#ecfdf5" : isShipped ? "#fef3c7" : "#cbd5e1")
         .attr("font-size", mob ? 9.5 : 11.4)
-        .attr("font-weight", isWinner ? 700 : 500)
+        .attr("font-weight", isBestOnMetric || isShipped ? 700 : 500)
         .text(mob ? d.mobileShort : d.short);
 
       g.append("rect")
@@ -2050,8 +2066,8 @@ function renderFig7() {
           .attr("y", cy + 4)
           .attr("fill", "#94a3b8")
           .attr("font-family", "monospace")
-          .attr("font-size", mob ? 8.4 : 9.6)
-          .text("Eliminated in Round 1 (57.7% decoy recall)");
+          .attr("font-size", mob ? 8.2 : 9.4)
+          .text(mob ? "Dropped early (57.7%)" : "Dropped in decoy screening (57.7% decoy recall)");
       } else {
         const bw = Math.max(4, x(Math.min(meta.domainMax, d.value)) - padL);
         g.append("rect")
@@ -2060,26 +2076,29 @@ function renderFig7() {
           .attr("width", bw)
           .attr("height", 18)
           .attr("rx", 4)
-          .attr("fill", d.color)
-          .attr("fill-opacity", isWinner ? 0.92 : 0.72);
+          .attr("fill", barCol)
+          .attr("fill-opacity", isBestOnMetric || isShipped ? 0.92 : 0.72);
 
+        const suffix = isFprTradeoff && !mob ? " (+0.8 pp)" : d.extraBytes > 0 && !mob ? " (+2 KB)" : "";
         g.append("text")
           .attr("x", W - padR + 8)
           .attr("y", cy + 4)
-          .attr("fill", isWinner ? "#34d399" : "#e2e8f0")
+          .attr("fill", lblCol)
           .attr("font-family", "monospace")
-          .attr("font-size", mob ? 9.5 : 11)
+          .attr("font-size", mob ? 9.5 : 10.6)
           .attr("font-weight", 700)
-          .text(`${meta.fmt(d.value)}${d.extraBytes > 0 && !mob ? " (+2 KB)" : ""}`);
+          .text(`${meta.fmt(d.value)}${suffix}`);
       }
 
       g.on("mouseenter", (evt) =>
         showTip(
           evt,
-          `<div class="tt-title" style="color:${d.color}">${d.short}</div>
-           <div class="tt-row"><span>Decoy Recall:</span><strong>${d.decoyRecall.toFixed(1)}%</strong></div>
-           <div class="tt-row"><span>Suite E 2 KB Pad:</span><strong>${d.suiteEPad2k !== null ? `${d.suiteEPad2k.toFixed(1)}%` : "Eliminated R1"}</strong></div>
-           <div class="tt-row"><span>16 KB Repetitive p50:</span><strong>${d.stress16kbMs !== null ? (d.stress16kbMs < 1 ? `${Math.round(d.stress16kbMs * 1000)} µs` : `${d.stress16kbMs.toFixed(2)} ms`) : "Eliminated R1"}</strong></div>
+          `<div class="tt-title" style="color:${barCol}">${d.short}</div>
+           <div class="tt-row"><span>DecoyBench Recall:</span><strong>${d.decoyRecall.toFixed(1)}%</strong></div>
+           <div class="tt-row"><span>Suite E 2 KB Pad:</span><strong>${d.suiteEPad2k !== null ? `${d.suiteEPad2k.toFixed(1)}%` : "Dropped early"}</strong></div>
+           <div class="tt-row"><span>Suite E BalAcc:</span><strong>${d.suiteEBalAcc !== null ? `${d.suiteEBalAcc.toFixed(2)}%` : "Dropped early"}</strong></div>
+           <div class="tt-row"><span>Suites A-C FPR:</span><strong>${d.suitesAcFpr !== null ? `${d.suitesAcFpr.toFixed(1)}%` : "Dropped early"}</strong></div>
+           <div class="tt-row"><span>4 KB Benign / 16 KB Rep p50:</span><strong>${d.benign4kbMs !== null ? `${d.benign4kbMs.toFixed(2)} ms / ${d.stress16kbMs < 1 ? `${Math.round(d.stress16kbMs * 1000)} µs` : `${d.stress16kbMs.toFixed(2)} ms`}` : "Dropped early"}</strong></div>
            <div class="tt-row"><span>Extra model bytes:</span><strong>${d.tag}</strong></div>
            <div class="tt-sub">${d.note}</div>`
         )

@@ -713,7 +713,7 @@ export const DECOY_APPROACHES = [
     suitesAcFpr: null,
     benign4kbMs: null,
     stress16kbMs: null,
-    note: "Eliminated in Round 1: global max-pooling across 2,048 tokens let decoy tokens saturate benign channels trained at 96 tokens, dropping decoy recall to 57.7%.",
+    note: "Dropped early during decoy screening: global max-pooling across 2,048 tokens let decoy tokens saturate benign channels trained at 96 tokens, dropping decoy recall to 57.7%.",
   },
   {
     key: "approach1",
@@ -816,7 +816,7 @@ export const HOLDOUT_F_RESULTS = {
       blocked: 5,
       total: 100,
       pct: 5.0,
-      note: "Per-request 2,048-token rollover cap drops p99 from 20.5 ms to 16.9 ms.",
+      note: "Per-request 2,048-token rollover cap drops this JSON-config genre p99 from 20.5 ms to 16.9 ms.",
     },
     {
       key: "ben_nonrep_16kb_dos",
@@ -825,7 +825,7 @@ export const HOLDOUT_F_RESULTS = {
       blocked: 25,
       total: 100,
       pct: 25.0,
-      note: "Pure-prose body skips TCN cleanly in 745 µs; all 25 FPs came from URL path prior /api/v2/articles (0.795).",
+      note: "Pure-prose body skips TCN cleanly in 745 µs; all 25 FPs came from URL path prior /api/v2/articles (score 0.795, discussed in Limitations).",
     },
     {
       key: "ben_access_logs_6kb",

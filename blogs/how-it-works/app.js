@@ -1,4 +1,4 @@
-import sim from "./simulators.js?v=3";
+import sim from "./simulators.js?v=4";
 
 const d3 = window.d3;
 const DATA = window.MODEL_DATA;
@@ -1483,6 +1483,7 @@ function renderFig8() {
     ])
     .join("button")
     .attr("class", (d) => `btn ${fig8PoolMode === d[0] ? "active" : ""}`)
+    .attr("aria-pressed", (d) => (fig8PoolMode === d[0] ? "true" : "false"))
     .text((d) => d[1])
     .on("click", (_, d) => {
       fig8PoolMode = d[0];
@@ -1497,6 +1498,7 @@ function renderFig8() {
     ])
     .join("button")
     .attr("class", (d) => `btn ${fig8BonfScenario === d[0] ? "active" : ""}`)
+    .attr("aria-pressed", (d) => (fig8BonfScenario === d[0] ? "true" : "false"))
     .text((d) => d[1])
     .on("click", (_, d) => {
       fig8BonfScenario = d[0];
@@ -1525,11 +1527,12 @@ function renderFig8() {
   wVal.text(`M = ${cur.m} windows`);
 
   const bOk = fig8BonfScenario === "prose_padding" ? cur.activeBlocks : !cur.activeBlocks;
+  const roll4 = sim.simulateMultiLeafRollover(4);
   banner
     .attr("class", `verdict-banner ${pRes.caught && bOk ? "vb-good" : !pRes.caught ? "vb-bad" : "vb-warn"}`)
     .html(
       `<strong>Pooling (${fig8PoolMode === "local_pool" ? "Shipped Local Pool" : fig8PoolMode === "global_max" ? "Naive Global Max" : "Baseline Peak 512 B"}):</strong> ${pRes.headline}<br/>` +
-        `<span style="color:#b8c6d9"><strong>Bonferroni at M=${cur.m}:</strong> Naive all-window penalty = <code>-${cur.naivePenalty.toFixed(2)}</code> logits (${cur.naiveBlocks ? "BLOCKS" : "ALLOWS"}), while active-window <code>M_eff=${cur.mEff}</code> applies <code>-${cur.activePenalty.toFixed(2)}</code> logits (${cur.activeBlocks ? "BLOCKS" : "ALLOWS"}).</span>`
+        `<span style="color:#b8c6d9"><strong>Bonferroni at M=${cur.m}:</strong> Naive all-window penalty = <code>-${cur.naivePenalty.toFixed(2)}</code> logits (${cur.naiveBlocks ? "BLOCKS" : "ALLOWS"}), while active-window <code>M_eff=${cur.mEff}</code> applies <code>-${cur.activePenalty.toFixed(2)}</code> logits (${cur.activeBlocks ? "BLOCKS" : "ALLOWS"}). Shared rollover budget: <code>${roll4.totalBudget.toLocaleString()}</code> tokens (1 long leaf = 1,536+512; 4 long leaves = ${roll4.allocations[3].total} tok each).</span>`
     );
 
   // Panel A: Token-Stream Coverage & Local-Pooling Diagram
@@ -1664,26 +1667,39 @@ function renderFig8() {
       .attr("font-size", 8.4)
       .text(`1 giant max over ${pRes.headTokens.toLocaleString()} tok (benign channels saturate!)`);
   } else {
-    // Draw overlapping 96-token local windows across head pass + dedicated tail horizon
+    // Draw overlapping 96-token local windows cleanly clamped inside headCovEnd
     const headCovEnd = xTok(pRes.headTokens);
     const nHeadDraw = Math.min(10, Math.max(2, Math.round((headCovEnd - pL) / 28)));
     const stepW = (headCovEnd - pL) / nHeadDraw;
     for (let i = 0; i < nHeadDraw; i++) {
       const wx = pL + i * stepW;
-      const ww = Math.min(W1 - pR - wx, stepW * 1.45);
-      svg1
-        .append("rect")
-        .attr("x", wx)
-        .attr("y", i % 2 === 0 ? 64 : 74)
-        .attr("width", Math.max(12, ww))
-        .attr("height", 14)
-        .attr("rx", 3)
-        .attr("fill", "rgba(56,189,248,0.18)")
-        .attr("stroke", "#38bdf8")
-        .attr("stroke-width", 1);
+      const ww = Math.min(headCovEnd - wx, stepW * 1.45);
+      if (ww >= 6) {
+        svg1
+          .append("rect")
+          .attr("x", wx)
+          .attr("y", i % 2 === 0 ? 64 : 74)
+          .attr("width", ww)
+          .attr("height", 14)
+          .attr("rx", 3)
+          .attr("fill", "rgba(56,189,248,0.18)")
+          .attr("stroke", "#38bdf8")
+          .attr("stroke-width", 1);
+      }
     }
     if (pRes.tailHorizonTokens > 0) {
       const tStart = Math.max(headCovEnd + 4, xTok(pRes.totalTokens - pRes.tailHorizonTokens));
+      if (tStart - headCovEnd >= 34) {
+        svg1
+          .append("text")
+          .attr("x", (headCovEnd + tStart) / 2)
+          .attr("y", 79)
+          .attr("text-anchor", "middle")
+          .attr("fill", "#64748b")
+          .attr("font-family", "monospace")
+          .attr("font-size", 7.6)
+          .text("mid gap");
+      }
       svg1
         .append("rect")
         .attr("x", tStart)
@@ -1716,11 +1732,26 @@ function renderFig8() {
       .text(`${pRes.localWindows} local 96-tok pools + 32-tok AST sub-pool on tail`);
   }
 
-  // Measured benchmark bars below the timeline
+  // Measured benchmark bars below the timeline (post-cap 649/700 = 92.7% on Holdout F)
   const bars = [
-    { lbl: "DecoyBench (600)", pct: pRes.decoyBenchPct, col: pRes.decoyBenchPct >= 90 ? "#10b981" : pRes.decoyBenchPct >= 75 ? "#f59e0b" : "#ef4444" },
-    { lbl: "Suite E 2 KB Pad", pct: pRes.suiteEPad2kPct, col: pRes.suiteEPad2kPct && pRes.suiteEPad2kPct >= 80 ? "#10b981" : "#f59e0b" },
-    { lbl: "Holdout F (700)", pct: fig8PoolMode === "local_pool" ? 92.86 : null, col: "#38bdf8" },
+    {
+      lbl: "DecoyBench (600)",
+      pct: pRes.decoyBenchPct,
+      col: pRes.decoyBenchPct >= 90 ? "#10b981" : pRes.decoyBenchPct >= 75 ? "#f59e0b" : "#ef4444",
+      nullText: "",
+    },
+    {
+      lbl: "Suite E 2 KB Pad",
+      pct: pRes.suiteEPad2kPct,
+      col: pRes.suiteEPad2kPct && pRes.suiteEPad2kPct >= 80 ? "#10b981" : "#f59e0b",
+      nullText: "Dropped early (57.7% decoy recall)",
+    },
+    {
+      lbl: "Holdout F (700)",
+      pct: fig8PoolMode === "local_pool" ? 92.71 : null,
+      col: "#38bdf8",
+      nullText: "Not run on one-shot Holdout F",
+    },
   ];
   const bx = d3.scaleLinear().domain([0, 100]).range([122, W1 - 54]);
   svg1
@@ -1775,8 +1806,8 @@ function renderFig8() {
         .attr("y", ry + 11)
         .attr("fill", "#64748b")
         .attr("font-family", "monospace")
-        .attr("font-size", 8.4)
-        .text("Not advanced to one-shot holdout");
+        .attr("font-size", 8.2)
+        .text(b.nullText);
     }
   });
 
@@ -1878,16 +1909,16 @@ function renderFig8() {
     .attr("y", H2 - bB - 18)
     .attr("fill", "#10b981")
     .attr("font-family", "monospace")
-    .attr("font-size", 8.6)
-    .text("Green solid: Active M_eff (-0.55 ln M_eff)");
+    .attr("font-size", 8.4)
+    .text("Active M_eff (-0.55 ln M_eff)");
   svg2
     .append("text")
     .attr("x", bL + 6)
     .attr("y", H2 - bB - 6)
     .attr("fill", "#f87171")
     .attr("font-family", "monospace")
-    .attr("font-size", 8.6)
-    .text("Red dashed: Naive M (-0.55 ln M)");
+    .attr("font-size", 8.4)
+    .text("Naive M (-0.55 ln M)");
 
   svg2
     .append("g")

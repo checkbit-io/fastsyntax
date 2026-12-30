@@ -212,7 +212,9 @@ const b01 = sim.computeBayesAlertMetrics(op55.tpr, op55.fpr, 0.1);
 const b32 = sim.computeBayesAlertMetrics(op55.tpr, op55.fpr, 32.0);
 assert.ok(b01.precisionPct < 5.0 && b32.precisionPct > 90.0, "Bayes base-rate contrast must hold");
 
-// 13. Primitive 8 math: Local TCN pooling beats Peak 512 B & Global Max; Active Bonferroni beats Naive M; Rollover cap == 2048
+// 13. Primitive 8 math: short fields succeed before breaking; Local TCN beats Peak 512 B & Global Max; Active Bonferroni beats Naive M; Rollover cap == 2048
+assert.equal(sim.simulateAntiDistractionPooling(0.2, "peak512").caught, true, "Short 0.2 KB field must succeed under Peak 512 B");
+assert.equal(sim.simulateAntiDistractionPooling(0.1, "global_max").caught, true, "Short 0.1 KB field must succeed under Global Max");
 const pPeak = sim.simulateAntiDistractionPooling(2.5, "peak512");
 const pGlob = sim.simulateAntiDistractionPooling(2.5, "global_max");
 const pLoc = sim.simulateAntiDistractionPooling(2.5, "local_pool");

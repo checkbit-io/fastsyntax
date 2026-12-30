@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Can a tiny neural network replace a web application firewall?</title>
-  <link rel="stylesheet" href="styles.css?v=18" />
+  <link rel="stylesheet" href="styles.css?v=19" />
 </head>
 <body>
   <nav class="topbar">
@@ -18,8 +18,8 @@
         <a href="#padding-trick">Padding Trick</a>
         <a href="#how-it-works">How It Works</a>
         <a href="#benchmarks">5-Suite Tests</a>
-        <a href="#decoy-hardening">Decoy Hardening</a>
         <a href="#speed-memory">Speed &amp; RAM</a>
+        <a href="#decoy-hardening">Decoy Hardening</a>
         <a href="#limitations">Limitations</a>
         <a href="#references">References</a>
       </div>
@@ -416,45 +416,6 @@
       </div>
     </section>
 
-    <!-- SECTION 7B: DECOY HARDENING & ONE-SHOT HOLDOUT SUITE F (FIGURE 7) -->
-    <section id="decoy-hardening">
-      <h2>Closing the decoy distraction gap with zero extra model bytes</h2>
-      <p>
-        The pinned 5-suite benchmark above exposed one clear weakness in FastSyntax v12’s original scanner. On Suite D, where attackers hid payloads behind 1 KB of ordinary filler text, our single 512-byte peak-syntax spotlight caught <strong>99.0%</strong> of probes. On Cold Blind Suite E, however, recall dropped to <strong>61.0%</strong> on 2 KB intra-field padding. The reason is simple. Whenever a hand-crafted heuristic shrinks a long field down to one single slice, an attacker can fill the front 2 KB with loud, harmless decoy code (fake HTML comments, nested brackets, benign keywords). The spotlight locks onto that noisy decoy, hands it to the neural network, and walks right past a quieter shell command sitting at the tail.
-      </p>
-      <p>
-        Before changing the 111.6 KB model weights, we asked a narrower question: <strong>can we remove that single-spotlight bottleneck strictly at inference time, with zero retraining and zero extra model bytes?</strong> We built a dedicated 1,000-request decoy benchmark covering repetitive and non-repetitive fake code plus mid-field payloads, and tested four distinct architectures head-to-head across <strong>15,027 stateless requests</strong>: (1) overlapping sliding windows, (2) running the 1D temporal convolution once across the full input in linear time, (3) a learned Top-6 diverse character n-gram filter (+2.0 KB weights), and (4) collapsing repetitive decoy runs before scoring.
-      </p>
-      <p>
-        Two findings reshaped the engine. First, naive global max-pooling across 2,048 tokens actually <em>dropped</em> decoy recall from <strong>77.2%</strong> down to <strong>57.7%</strong>, because thousands of decoy tokens saturated benign-morphology channels trained on 96-token windows. Running the 1D convolution once in linear time and pooling over overlapping <strong>96-token local windows</strong> (plus targeted 32-token sub-windows on syntax-triggered spans and active-window Bonferroni damping, a statistical penalty that stops scanning many windows from inflating false alarms) kept activations strictly inside the training distribution while preserving true causal left context. Second, profiling long noisy fields revealed that our linear-time regex sensor bank was overflowing its 256 KB finite-state pattern cache (lazy-DFA cache) and silently falling back to a slower matcher for 8 to 15 ms per request.
-      </p>
-      <p>
-        Combining pre-sensor repetition collapse, single-pass local TCN pooling, head-plus-tail coverage under a 2,048-token per-request cap, and larger lazy-DFA cache headroom lifted Decoy Bench recall from <strong>77.2% to 97.3%</strong> (584/600), raised Suite E 2 KB padding from <strong>61.0% to 85.0%</strong> (lifting Suite E Balanced Accuracy from 92.59% to <strong>93.50%</strong>), and sped up 16 KB repetitive stress <strong>51×</strong> (16.16 ms down to <strong>314 µs</strong>) with <strong>zero bytes added</strong> to the 114,254-byte model. Because Suites D and E had guided our audits, we locked the code and generated a brand-new, untouched <strong>One-Shot Cold Blind Holdout Suite F</strong> (1,200 requests, 40 unseen exploit variants behind 3 KB to 8 KB decoys and five long-document benign genres up to 16 KB) to verify generalization cleanly.
-      </p>
-
-      <div class="figure-card">
-        <div class="figure-header-row">
-          <div>
-            <div class="figure-label">Figure 7 · Zero-Retrain Anti-Distraction &amp; One-Shot Holdout F</div>
-            <div class="figure-title">Four Ways to Defeat Decoy Distraction (And One-Shot Generalization)</div>
-          </div>
-          <div class="segmented" id="fig7-view-toggle"></div>
-        </div>
-        <div class="figure-desc">
-          Toggle between the 4-approach head-to-head experiment (left tab, frozen 111.6 KB weights) and the untouched SHA-256-frozen Holdout Suite F results (right tab, 1,200 requests across 3 KB to 16 KB fields). Hover any bar for exact counts and notes.
-        </div>
-        <div class="controls" id="fig7-decoy-controls"></div>
-        <div class="metric-grid" id="fig7-decoy-kpis"></div>
-        <div class="svg-stage" id="fig7-decoy-stage"></div>
-        <details class="eng-note">
-          <summary>Exact Holdout Suite F manifest, post-audit replay numbers, and per-request cap parity</summary>
-          <p>
-            To keep Figure 5’s 4-CPU Docker comparison strictly apples-to-apples across all eight historical containers, Figure 5 preserves the original pinned container run verbatim while Figure 7 reports stateless native-Rust evaluations of the zero-retrain inference upgrade on the exact same frozen <code>114,254 B</code> bundle. On validation replay, <code>D_Pad1K</code> rose from 99.0% to <strong>100.0%</strong> (Suite D BalAcc <code>92.22%</code>, FPR <code>6.20%</code>), <code>E_Pad2K</code> rose from 61.0% to <strong>85.0%</strong> (Suite E BalAcc <code>93.50%</code>, FPR <code>2.88%</code>, <code>E_DocFP 4.2%</code>), and Suites A–C traded a modest +0.8 pp FPR rise (<code>7.1%</code> to <code>7.9%</code>, BalAcc <code>91.13%</code>). On the untouched one-shot <strong>Holdout Suite F</strong> (<code>SHA-256: 3ccf3c16...ef2435</code>, N=1,200), the hardened engine caught <strong>650/700 (92.86%)</strong> unseen attacks and posted <strong>5.0%</strong> FPR on both 4 KB Markdown RFCs and 4 KB JSON configs (<code>215/500 = 43.0%</code> overall across all five stress genres, dominated by raw 6 KB shell logs at 80% and unescaped 4 KB HTML-in-JSON at 100%). Adding the shared <code>2,048</code>-token per-request cap across Top-4 leaves kept Holdout F at <strong>649/700 (92.71%)</strong> attack recall and <strong>209/500 (41.80%)</strong> benign FPR while cutting <code>4×4 KB</code> multi-leaf JSON floods from <code>18.3 ms</code> to <strong><code>10.5 ms</code></strong> median (<code>23.2 ms</code> to <strong><code>16.9 ms</code></strong> max).
-          </p>
-        </details>
-      </div>
-    </section>
-
     <!-- SECTION 8: SPEED & MEMORY AT HUMAN SCALE (FIGURE 6) -->
     <section id="speed-memory">
       <h2>Speed and memory at human scale</h2>
@@ -462,10 +423,10 @@
         Accuracy only tells half the story of running a firewall in production. Opening a single modern webpage rarely sends just one request. Behind the scenes, a browser often fires dozens of tiny API calls to check your session, fetch prices, load comments, and save drafts. If a gatekeeper adds ten or sixty milliseconds to every call, those delays quietly pile up. During a traffic surge, slow inspection clogs server workers until ordinary customers begin seeing timeouts.
       </p>
       <p>
-        Memory adds up just as quickly. Modern cloud applications rarely rely on a single giant proxy. Instead, they deploy dozens or hundreds of lightweight proxy containers across edge regions and clusters. FastSyntax v12 pre-warms its linear-time automatons at startup (eliminating cold first-request latency spikes), idling at <strong>30.4 MiB</strong> across four workers and settling at <strong>56.2 MiB</strong> under load. That sits right beside ModSecurity PL1’s <strong>49.6 MiB</strong>, while remaining <strong>7.5 times smaller</strong> than Envoy Proxy-WASM Coraza (<strong>421.1 MiB</strong>) and Alderson’s ONNX sidecar (<strong>425.6 MiB</strong>). Note that Coraza’s 421.1 MiB footprint reflects Envoy instantiating four V8 WebAssembly runtimes; standalone native Go Coraza uses less memory.
+        Memory adds up just as quickly. Modern cloud applications rarely rely on a single giant proxy. Instead, they deploy dozens or hundreds of lightweight proxy containers across edge regions and clusters. FastSyntax v12 pre-warms its linear-time automatons at startup (eliminating cold first-request latency spikes), idling at <strong>30.4 MiB</strong> across four workers and settling at <strong>56.2 MiB</strong> under load in our 5-suite Docker container benchmark. That sits right beside ModSecurity PL1’s <strong>49.6 MiB</strong>, while remaining <strong>7.5 times smaller</strong> than Envoy Proxy-WASM Coraza (<strong>421.1 MiB</strong>) and Alderson’s ONNX sidecar (<strong>425.6 MiB</strong>). Note that Coraza’s 421.1 MiB footprint reflects Envoy instantiating four V8 WebAssembly runtimes; standalone native Go Coraza uses less memory.
       </p>
       <p>
-        Profiling long, worst-case payloads in our decoy hardening pass also surfaced two important production latency lessons. First, raising the lazy-DFA cache headroom on our five linear-time regex banks from 256 KB to 1 to 4 MB stopped silent matcher fallbacks on dense 4 KB storms, cutting regex scan time <strong>93.5×</strong> (from <strong>7,855 µs</strong> down to <strong>47 to 84 µs</strong>) and holding flat at <strong>47 µs</strong> even on 16 KB mixed non-ASCII UTF-8 payloads (because ASCII-only word boundaries prevent Unicode fallback). Under 16 concurrent worker threads, pooled lazy-DFA caches add roughly <strong>4.3 MiB per active thread</strong> (39.6 MiB single-thread to 109.0 MiB at 16 threads, clearing 3,200 concurrent scans in 42.2 ms). Second, enforcing a shared <strong>2,048-token per-request TCN cap</strong> across the Top-4 selected fields keeps multi-field 4×4 KB non-repetitive JSON floods bounded at <strong>10.5 ms</strong> median (down from 18.3 ms, max 16.9 ms), while 4 KB benign payloads drop <strong>9.5×</strong> (10.15 ms down to 1.07 ms) and 16 KB repetitive stress drops <strong>51×</strong> (16.16 ms down to 314 µs).
+        Profiling worst-case long payloads later surfaced two important latency and memory lessons for our zero-retrain hardening update (detailed in <a href="#decoy-hardening">Section 9 below</a>). First, raising the finite-state pattern cache (lazy-DFA cache) on our five linear-time regex banks from 256 KB to 1 to 4 MB stopped silent matcher fallbacks on dense 4 KB storms, cutting regex scan time <strong>93.5×</strong> (from <strong>7,855 µs</strong> down to <strong>47 to 84 µs</strong>) and holding flat at <strong>47 µs</strong> even on 16 KB mixed non-ASCII UTF-8 payloads (because ASCII-only word boundaries prevent Unicode fallback). In that upgraded 1 to 4 MB cache build, pooled lazy-DFA caches grow from <strong>39.6 MiB</strong> single-thread to <strong>109.0 MiB</strong> across 16 concurrent worker threads (roughly <strong>+4.3 MiB per active thread</strong>, clearing 3,200 concurrent scans in 42.2 ms). Second, enforcing a shared <strong>2,048-token per-request rollover cap</strong> (where unused token budget from shorter fields rolls over to longer ones across the Top-4 selected fields) keeps multi-field 4×4 KB non-repetitive JSON floods bounded at <strong>10.5 ms</strong> median (down from 18.3 ms, max down from 23.2 ms to 16.9 ms), while 4 KB benign payloads drop <strong>9.5×</strong> (10.15 ms down to 1.07 ms) and 16 KB repetitive stress drops <strong>51×</strong> (16.16 ms down to 314 µs).
       </p>
       <p>
         Compare the wait times across all four live profiles below, including our <strong>Neural-Path Prose POST</strong> profile where every single request wakes up FastSyntax v12’s 111.6 KB neural and tree arbiter. <strong>How much waiting time and container RAM does each firewall actually add when your servers are busy?</strong>
@@ -505,6 +466,45 @@
       </div>
     </section>
 
+    <!-- SECTION 9: DECOY HARDENING & ONE-SHOT HOLDOUT SUITE F (FIGURE 7) -->
+    <section id="decoy-hardening">
+      <h2>Closing the decoy distraction gap with zero extra model bytes</h2>
+      <p>
+        The pinned 5-suite benchmark above exposed one clear weakness in FastSyntax v12’s original scanner. On Suite D, where attackers hid payloads behind 1 KB of ordinary filler text, our single 512-byte peak-syntax spotlight caught <strong>99.0%</strong> of probes. On Cold Blind Suite E, however, recall dropped to <strong>61.0%</strong> on 2 KB intra-field padding. The reason is simple. Whenever a hand-crafted heuristic shrinks a long field down to one single slice, an attacker can fill the front 2 KB with loud, harmless decoy code (fake HTML comments, nested brackets, benign keywords). The spotlight locks onto that noisy decoy, hands it to the neural network, and walks right past a quieter shell command sitting at the tail.
+      </p>
+      <p>
+        Before changing the 111.6 KB model weights, we asked a narrower question: <strong>can we remove that single-spotlight bottleneck strictly at inference time, with zero retraining and zero extra model bytes?</strong> We built a dedicated 1,000-request decoy benchmark (<strong>DecoyBench</strong>: 600 disguised decoy attacks and 400 long noisy benign fields, covering repetitive fake code, non-repetitive fake code, and mid-field payloads) and tested four distinct architectures head-to-head across <strong>15,027 stateless native-Rust requests</strong>: (1) overlapping sliding windows, (2) running the 1D temporal convolutional network (<strong>TCN</strong>) once across the full input in linear time, (3) a learned Top-6 diverse character n-gram filter (+2.0 KB weights), and (4) collapsing repetitive decoy runs before scoring. Note that pure native-Rust baseline replay differs slightly from Figure 5’s live-Docker runs because it evaluates the syntax engine directly without HTTP parser 400 rejections (giving baseline Suite E BalAcc <code>92.59%</code> vs. Docker <code>92.12%</code>, and Suites A–C FPR <code>7.1%</code> vs. Docker <code>6.92%</code>).
+      </p>
+      <p>
+        Two findings reshaped the engine. First, naive global max-pooling across 2,048 tokens actually <em>dropped</em> decoy recall from <strong>77.2%</strong> down to <strong>57.7%</strong>, because thousands of decoy tokens saturated benign-morphology channels trained on 96-token windows. Running the 1D TCN once in linear time and pooling over overlapping <strong>96-token local windows</strong> (plus targeted 32-token sub-windows whenever our lightweight syntax-tree parser, or <strong>AST</strong> lexer, flags a narrow trigger span, alongside active-window Bonferroni damping to stop scanning many windows from inflating false alarms) kept activations strictly inside the training distribution while preserving true causal left context. Second, as noted in Section 8, raising our lazy-DFA cache headroom from 256 KB to 1 to 4 MB eliminated silent matcher fallbacks on long noisy fields.
+      </p>
+      <p>
+        Combining pre-sensor repetition collapse, single-pass local TCN pooling, head-plus-tail coverage under the shared 2,048-token per-request rollover cap, and larger lazy-DFA cache headroom lifted DecoyBench recall from <strong>77.2% to 97.3%</strong> (584/600), raised Suite E 2 KB padding from <strong>61.0% to 85.0%</strong> (lifting native-Rust Suite E Balanced Accuracy from 92.59% to <strong>93.50%</strong>), and sped up 16 KB repetitive stress <strong>51×</strong> (16.16 ms down to <strong>314 µs</strong>) with <strong>zero bytes added</strong> to the 114,254-byte model. Because Suites D and E had guided our audits, we locked the code and generated a brand-new, untouched <strong>One-Shot Cold Blind Holdout Suite F</strong> (1,200 requests: 700 unseen attacks across 40 exploit variants behind 3 KB to 8 KB decoys, plus 500 long-document benign requests across five genres up to 16 KB) to verify generalization cleanly.
+      </p>
+
+      <div class="figure-card">
+        <div class="figure-header-row">
+          <div>
+            <div class="figure-label">Figure 7 · Zero-Retrain Anti-Distraction &amp; One-Shot Holdout F</div>
+            <div class="figure-title">Four Ways to Defeat Decoy Distraction (And One-Shot Generalization)</div>
+          </div>
+          <div class="segmented" id="fig7-view-toggle"></div>
+        </div>
+        <div class="figure-desc">
+          Toggle between the 4-approach head-to-head experiment (left tab, frozen 111.6 KB weights) and the untouched SHA-256-frozen Holdout Suite F results (right tab, 1,200 requests across 3 KB to 16 KB fields). Hover any bar for exact counts and notes.
+        </div>
+        <div class="controls" id="fig7-decoy-controls"></div>
+        <div class="metric-grid" id="fig7-decoy-kpis"></div>
+        <div class="svg-stage" id="fig7-decoy-stage"></div>
+        <details class="eng-note">
+          <summary>Exact Holdout Suite F manifest, post-audit replay numbers, and per-request cap parity</summary>
+          <p>
+            To keep Figure 5’s 4-CPU Docker comparison strictly apples-to-apples across all eight historical containers, Figure 5 preserves the original pinned container run verbatim while Figure 7 reports stateless native-Rust evaluations of the zero-retrain inference upgrade on the exact same frozen <code>114,254 B</code> bundle. On validation replay, <code>D_Pad1K</code> rose from 99.0% to <strong>100.0%</strong> (Suite D BalAcc <code>92.22%</code>, FPR <code>6.20%</code>), <code>E_Pad2K</code> rose from 61.0% to <strong>85.0%</strong> (Suite E BalAcc <code>93.50%</code>, FPR <code>2.88%</code>, <code>E_DocFP 4.2%</code>), and Suites A–C traded a modest +0.8 pp FPR rise (<code>7.1%</code> to <code>7.9%</code>, BalAcc <code>91.13%</code>). On the untouched one-shot <strong>Holdout Suite F</strong> (<code>SHA-256: 3ccf3c16...ef2435</code>, N=1,200), the pre-cap hardened engine caught <strong>650/700 (92.86%)</strong> unseen attacks and posted <strong>5.0%</strong> FPR on both 4 KB Markdown RFCs and 4 KB JSON configs (<code>215/500 = 43.0%</code> overall across all five stress genres, dominated by raw 6 KB shell logs at 80% and unescaped 4 KB HTML-in-JSON at 100%). Adding the shared <code>2,048</code>-token per-request rollover cap across Top-4 leaves kept Holdout F at <strong>649/700 (92.71%)</strong> attack recall and <strong>209/500 (41.80%)</strong> benign FPR, cut Holdout F JSON-config p99 from <code>20.5 ms</code> to <code>16.9 ms</code>, and cut <code>4×4 KB</code> multi-leaf JSON floods from <code>18.3 ms</code> to <strong><code>10.5 ms</code></strong> median (max <code>23.2 ms</code> down to <strong><code>16.9 ms</code></strong>).
+          </p>
+        </details>
+      </div>
+    </section>
+
     <!-- SECTION 9: LIMITATIONS & VERDICT -->
     <section id="limitations">
       <h2>Limitations</h2>
@@ -521,7 +521,7 @@
         <strong>3. Suite E provenance and HTTP 400 vs. 403 accounting.</strong> For full transparency: Suite E’s 1,600 live Chrome captures were drawn from 79 websites inside Open-Appsec’s WCP-2026 live crawl<sup class="ref"><a href="#ref-9">[9]</a></sup> that had zero domain overlap with training or Suite D, paired with independent technical docs, international API calls, and unseen FuzzDB/PayloadsAllTheThings exploits. Additionally, 10 of v12’s 81 benign blocks on Suite E (and 11 of 193 on Suite D) were strict HTTP parser <code>400 Bad Request</code> rejections on malformed capture headers rather than ML <code>403</code> blocks, matching offline <code>403</code> rates within 0.06% to 0.28%.
       </p>
       <p>
-        <strong>4. Shared 128 KiB body boundary and non-HTTP scope.</strong> FastSyntax v12 inspects up to <strong>131,072 bytes (128 KiB)</strong> per request body, matching ModSecurity and Coraza’s default non-file cap. Services accepting multi-megabyte JSON bodies should enforce edge body caps or streaming inspection. Meanwhile, Alderson v1<sup class="ref"><a href="#ref-6">[6]</a></sup> caught fewer HTTP-only attacks here (31.3%–40.7%), yet it serves a broader role across AWS CloudTrail logs, IAM policy telemetry, and host events, and Coraza’s 421.1 MiB RAM reflects Envoy’s four V8 Proxy-WASM runtimes rather than standalone Go Coraza.
+        <strong>4. Shared 128 KB body boundary and non-HTTP scope.</strong> FastSyntax v12 inspects up to <strong>131,072 bytes (128 KB)</strong> per request body, matching ModSecurity and Coraza’s default non-file cap. Services accepting multi-megabyte JSON bodies should enforce edge body caps or streaming inspection. Meanwhile, Alderson v1<sup class="ref"><a href="#ref-6">[6]</a></sup> caught fewer HTTP-only attacks here (31.3%–40.7%), yet it serves a broader role across AWS CloudTrail logs, IAM policy telemetry, and host events, and Coraza’s 421.1 MiB RAM reflects Envoy’s four V8 Proxy-WASM runtimes rather than standalone Go Coraza.
       </p>
 
       <h3>When to pick which tool</h3>
@@ -566,7 +566,7 @@
   </main>
 
   <script src="vendor/d3.v7.min.js"></script>
-  <script src="data.global.js?v=18"></script>
-  <script type="module" src="app.js?v=18"></script>
+  <script src="data.global.js?v=19"></script>
+  <script type="module" src="app.js?v=19"></script>
 </body>
 </html>
