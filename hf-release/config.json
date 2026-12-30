@@ -1,0 +1,90 @@
+{
+  "model_type": "fastsyntax-v12-decoupled-leaf-tcn-monotonic-gbdt",
+  "version": "12.0.0",
+  "license": "apache-2.0",
+  "architecture": {
+    "vocab_size": 384,
+    "num_learned_subwords": 256,
+    "max_seq_len": 96,
+    "num_channels": 4,
+    "channel_map": [
+      "path",
+      "header_or_cookie",
+      "json_key",
+      "param_value"
+    ],
+    "leaf_geo_scalar_dim": 8,
+    "model_dim": 48,
+    "kernel_size": 5,
+    "num_blocks": 3,
+    "dilations": [
+      1,
+      3,
+      9
+    ],
+    "fusion_dim": 104,
+    "head_hidden": 96,
+    "num_logits": 12,
+    "encoder_param_count": 51949,
+    "gbdt_trees": 260,
+    "gbdt_nodes": 6724,
+    "gbdt_max_leaf_nodes": 15,
+    "gbdt_max_depth": 5,
+    "gbdt_meta_features": 64,
+    "gbdt_monotonic_constrained": true,
+    "gbdt_post_override": false
+  },
+  "logit_names": [
+    "attack_logit",
+    "benign_prose_doc",
+    "benign_browser_telemetry",
+    "benign_auth_token_cookie",
+    "benign_structured_api",
+    "family_sqli",
+    "family_xss",
+    "family_traversal",
+    "family_cmdi",
+    "family_ssti_el",
+    "family_ssrf_xxe_deser",
+    "family_nosql_gql_redir"
+  ],
+  "quantization": {
+    "cbsx_version": 6,
+    "encoder_weight_dtype": "int8_per_output_channel",
+    "encoder_bias_dtype": "float32",
+    "gbdt_node_format": "8_byte_exact_f32_threshold_u8_indices",
+    "cbsx_size_bytes": 114254
+  },
+  "calibration": {
+    "method": "platt_scaling_on_separate_60_site_cal_v12",
+    "platt_a": 0.8982,
+    "platt_b": 1.015,
+    "calibration_prior_reaches_ml": 0.48,
+    "block_threshold": 0.55,
+    "watch_threshold": 0.303,
+    "calibration_split": "cal_v12.jsonl (26,450 requests, 60 disjoint live websites, 0.00% test overlap, 0 CC-BY-SA rows)",
+    "ece_15bin_cal_cv5": 0.0103,
+    "ece_15bin_suite_d": 0.0329,
+    "ece_15bin_suite_e": 0.0328
+  },
+  "inspection_limits": {
+    "max_body_scan_bytes": 131072,
+    "max_scored_leaves": 4,
+    "max_json_leaf_window_bytes": 4096,
+    "max_crs_regex_scan_bytes": 4096,
+    "crs_regex_families": 5,
+    "crs_regex_rules_pl1_pl2": 141
+  },
+  "attributions": [
+    "OWASP Core Rule Set v4 (Apache-2.0, https://coreruleset.org)",
+    "libinjection SQLi/XSS lexical fingerprinting methodology (BSD-3-Clause, https://github.com/libinjection/libinjection)",
+    "open-appsec WAF Comparison Project benign Chrome captures (Apache-2.0, https://github.com/openappsec/waf-comparison-project)",
+    "The Rust Programming Language book prose corpus (MIT/Apache-2.0, https://github.com/rust-lang/book)"
+  ],
+  "files": {
+    "native_rust_bundle": "fastsyntax-v12.cbsx",
+    "safetensors": "model.safetensors",
+    "onnx": "model.onnx",
+    "subwords": "subwords.json"
+  }
+}
