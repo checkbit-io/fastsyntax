@@ -35,7 +35,7 @@ It is designed as an inline syntax defense for [`checkbit-proxy`](https://github
 5. **Stage 3A — Decoupled Orthogonal INT8 GLU-TCN (`51,949` params, `58.53 KB`):**
    - `384`-token vocabulary (`128` ASCII/special + `256` learned security/prose subwords), `4×48` channel embeddings (`path`, `header/cookie`, `json_key`, `param_value` — zero dead rows), `3` dilated causal GLU blocks (`k = 5`, `d = [1, 3, 9]`, `dim = 48`), attention + max pooling.
    - `FC1` fuses `attn_pool[48] || max_pool[48] || 8 geo/morph scalars = 104` (**zero CRS/FP inputs in `FC1`**; `geo[7]` retains 6 AST exclusion guards). Outputs 12 logits per leaf (`1` attack, `4` benign morphologies, `7` attack families).
-   - Scores up to `K = 4` diverse deduplicated leaves (Top-3 priority + 1 reserved non-CRS anomaly slot) using single-pass peak-trigger `128 B → 512 B` windowing.
+   - Scores up to `K = 4` diverse deduplicated leaves (Top-3 priority + 1 reserved non-CRS anomaly slot). Leaves `<= 384 B` keep the zero-allocation peak-trigger `128 B → 512 B` fast path; leaves `> 384 B` run `O(N)` digit-normalized repetition collapse + single-pass `O(T)` 1D GLU-TCN local pooling (`96`-token stride-`48` windows + `32`-token AST-gated fine sub-pool + active-window Bonferroni damping `-0.55 * ln(M_eff)`) bounded by a shared `2,048`-token per-request rollover cap (`1,536` head + `512` tail horizon).
    - Per-output-channel INT8 quantization (`max_abs_diff = 0.000023` Rust↔PyTorch QAT parity; ONNX Runtime parity `< 1e-4`).
 6. **Stage 3B — Pure Monotonic Exact-FP32 GBDT Referee (`260` trees, `6,724` nodes, `53.05 KB`) + Platt Calibration:**
    - Trained via **true 5-fold cluster-grouped Out-Of-Fold (OOF) stacking** strictly on `reaches_ml == 1` requests (`111,091` requests), with identical `4 FP32 + 3 QAT` schedules across all 5 fold encoders and the full encoder.
@@ -98,10 +98,9 @@ On Suite E (`reaches_ml == 1`), the **58.5 KB decoupled GLU-TCN alone** outperfo
    logit_prod = 0.8982 * z + 1.0150 + ln((pi_prod * (1 - pi_cal)) / ((1 - pi_prod) * pi_cal))
    ```
    The bundled default `block_th = 0.550` targets balanced accuracy (`Prec @ 0.1% prev = 2.63%` on Suite E, `1.38%` on Suite D); for inline blocking on high-volume public web sites, start with `--syntax-watch-route` on CMS/prose endpoints or raise the threshold to `0.85–0.95`.
-2. **Remaining Gray-Box & Tail-Latency Tradeoffs:**
-   - Intra-leaf 2 KB prose padding (`stress_e_intraleaf_pad_2kb`: `61.0%`), header/cookie smuggling (`67.0%`, vs ModSecurity PL1 `65.0%`), and Chrome-camouflaged payloads (`74.0%`).
-   - Legacy 2007 synthetic grammar benign traffic (`ecml2007_valid`: `25.8%`) and synthetic SQL/XSS-heavy tutorial docs (`Suite A docs_prose`: `24.0%`).
-   - Suite E benign `p99` latency is `11.11 ms` (vs `10.46 ms` ModSecurity PL1, `2.87 ms` v10); clean API p50/p99 is `0.33 ms / 1.47 ms`.
+2. **Zero-Retrain Anti-Distraction Hardening & Remaining Tradeoffs:**
+   - Upgrading long-leaf inference (`> 384 B`) to repetition collapse + single-pass local-pool TCN + `1–4 MB` lazy-DFA cache headroom (with `unicode(false)` ASCII-only `\b` keeping 16 KB mixed UTF-8 flat at `47 µs`, `+4.3 MiB`/active thread at 16 threads) raised `DecoyBench` from `77.2%` to **`97.3%`**, `Suite E` `stress_e_intraleaf_pad_2kb` from `61.0%` to **`85.0%`** (`Suite E BalAcc 92.59% → 93.50%`), achieved **`650/700 (92.86%)`** on untouched one-shot Holdout Suite F (`649/700 = 92.71%` after the `2,048`-token per-request rollover cap, `5.0%` FPR on 4 KB Markdown/JSON), sped up 4 KB non-repetitive regex scans **93.5×** (`7,855 µs → 47–84 µs`), and cut `16 KB` repetitive stress **51×** (`16.16 ms → 314 µs`) with **0 extra model bytes**.
+   - Remaining frozen-weight tradeoffs (targeted for v13 retraining): Suites A–C stateless FPR ticks `7.1% → 7.9%`; raw 6 KB shell logs (`80%`) and raw 4 KB HTML-in-JSON (`100%`) require `--syntax-watch-route`; training-set URL path leakage (`/api/v2/articles` scoring `0.795` alone); uncollapsed single leaves `> 6 KB` retain a middle dead zone between the 4 KB head and 2 KB tail; and header/cookie smuggling (`67.0%`, vs ModSecurity PL1 `65.0%`), legacy `ecml2007_valid` (`25.8%`), and Suite A `docs_prose` (`24.0%`).
 
 ---
 

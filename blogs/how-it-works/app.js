@@ -1,4 +1,4 @@
-import sim from "./simulators.js?v=2";
+import sim from "./simulators.js?v=3";
 
 const d3 = window.d3;
 const DATA = window.MODEL_DATA;
@@ -1454,6 +1454,475 @@ function renderFig7() {
   svg2.append("text").attr("x", 13).attr("y", (pT + H - pB) / 2).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-size", 9.4).attr("transform", `rotate(-90 13 ${(pT + H - pB) / 2})`).text("Attack catch (TPR)");
 }
 
+// =============================================================================
+// FIGURE 8: Single-Pass Local TCN Pooling & Active-Window Bonferroni (M_eff)
+// =============================================================================
+let fig8PoolMode = "local_pool"; // "peak512" | "global_max" | "local_pool"
+let fig8DecoyKb = 2.5;
+let fig8BonfScenario = "prose_padding"; // "prose_padding" | "noisy_benign"
+let fig8WinM = 36;
+
+function renderFig8() {
+  const pTog = d3.select("#fig8-pool-mode");
+  const dSlider = document.getElementById("fig8-decoy-slider");
+  const dVal = d3.select("#fig8-decoy-val");
+  const pStage = d3.select("#fig8-pool-svg");
+  const bTog = d3.select("#fig8-bonf-mode");
+  const wSlider = document.getElementById("fig8-win-slider");
+  const wVal = d3.select("#fig8-win-val");
+  const bStage = d3.select("#fig8-bonf-svg");
+  const banner = d3.select("#fig8-verdict-banner");
+  if (pTog.empty() || !dSlider || !wSlider || pStage.empty() || bStage.empty()) return;
+
+  pTog
+    .selectAll("button")
+    .data([
+      ["peak512", "Peak 512 B"],
+      ["global_max", "Global Max"],
+      ["local_pool", "Local Pool (96+32)"],
+    ])
+    .join("button")
+    .attr("class", (d) => `btn ${fig8PoolMode === d[0] ? "active" : ""}`)
+    .text((d) => d[1])
+    .on("click", (_, d) => {
+      fig8PoolMode = d[0];
+      renderFig8();
+    });
+
+  bTog
+    .selectAll("button")
+    .data([
+      ["prose_padding", "Plain-Prose Attack"],
+      ["noisy_benign", "Noisy Benign Doc"],
+    ])
+    .join("button")
+    .attr("class", (d) => `btn ${fig8BonfScenario === d[0] ? "active" : ""}`)
+    .text((d) => d[1])
+    .on("click", (_, d) => {
+      fig8BonfScenario = d[0];
+      renderFig8();
+    });
+
+  if (!dSlider.dataset.bound) {
+    dSlider.dataset.bound = "1";
+    dSlider.addEventListener("input", () => {
+      fig8DecoyKb = Number(dSlider.value);
+      renderFig8();
+    });
+    wSlider.addEventListener("input", () => {
+      fig8WinM = Number(wSlider.value);
+      renderFig8();
+    });
+  }
+
+  dSlider.value = String(fig8DecoyKb);
+  wSlider.value = String(fig8WinM);
+  const pRes = sim.simulateAntiDistractionPooling(fig8DecoyKb, fig8PoolMode);
+  const bRes = sim.simulateBonferroniDamping(fig8WinM, fig8BonfScenario);
+  const cur = bRes.current;
+
+  dVal.text(`${fig8DecoyKb.toFixed(1)} KB decoy`);
+  wVal.text(`M = ${cur.m} windows`);
+
+  const bOk = fig8BonfScenario === "prose_padding" ? cur.activeBlocks : !cur.activeBlocks;
+  banner
+    .attr("class", `verdict-banner ${pRes.caught && bOk ? "vb-good" : !pRes.caught ? "vb-bad" : "vb-warn"}`)
+    .html(
+      `<strong>Pooling (${fig8PoolMode === "local_pool" ? "Shipped Local Pool" : fig8PoolMode === "global_max" ? "Naive Global Max" : "Baseline Peak 512 B"}):</strong> ${pRes.headline}<br/>` +
+        `<span style="color:#b8c6d9"><strong>Bonferroni at M=${cur.m}:</strong> Naive all-window penalty = <code>-${cur.naivePenalty.toFixed(2)}</code> logits (${cur.naiveBlocks ? "BLOCKS" : "ALLOWS"}), while active-window <code>M_eff=${cur.mEff}</code> applies <code>-${cur.activePenalty.toFixed(2)}</code> logits (${cur.activeBlocks ? "BLOCKS" : "ALLOWS"}).</span>`
+    );
+
+  // Panel A: Token-Stream Coverage & Local-Pooling Diagram
+  const W1 = 360;
+  const H1 = 236;
+  const pL = 16;
+  const pR = 16;
+  const usableW = W1 - pL - pR;
+  const maxTok = Math.max(256, pRes.totalTokens);
+  const xTok = d3.scaleLinear().domain([0, maxTok]).range([pL, W1 - pR]);
+
+  pStage.html("");
+  const svg1 = pStage
+    .append("svg")
+    .attr("viewBox", `0 0 ${W1} ${H1}`)
+    .attr("role", "img")
+    .attr("aria-label", "Comparison of single 512 B window, naive global max pooling, and single-pass local TCN pooling");
+
+  svg1
+    .append("text")
+    .attr("x", pL)
+    .attr("y", 16)
+    .attr("fill", "#cbd5e1")
+    .attr("font-family", "monospace")
+    .attr("font-size", 9.4)
+    .attr("font-weight", 700)
+    .text(`Stream: ${pRes.totalTokens.toLocaleString()} tokens (${pRes.decoyKb.toFixed(1)} KB decoy + tail)`);
+
+  // Decoy bar + Tail exploit block
+  const tailX = Math.max(pL + 20, xTok(pRes.totalTokens - 16) - 6);
+  svg1
+    .append("rect")
+    .attr("x", pL)
+    .attr("y", 28)
+    .attr("width", Math.max(12, tailX - pL))
+    .attr("height", 26)
+    .attr("rx", 4)
+    .attr("fill", "#1d2738")
+    .attr("stroke", "#334155");
+  svg1
+    .append("text")
+    .attr("x", pL + (tailX - pL) / 2)
+    .attr("y", 45)
+    .attr("text-anchor", "middle")
+    .attr("fill", "#94a3b8")
+    .attr("font-family", "monospace")
+    .attr("font-size", 8.8)
+    .text("Dense decoy syntax");
+
+  svg1
+    .append("rect")
+    .attr("x", tailX)
+    .attr("y", 28)
+    .attr("width", Math.max(14, W1 - pR - tailX))
+    .attr("height", 26)
+    .attr("rx", 4)
+    .attr("fill", "#ef4444")
+    .attr("stroke", "#fecaca");
+  svg1
+    .append("text")
+    .attr("x", tailX + (W1 - pR - tailX) / 2)
+    .attr("y", 45)
+    .attr("text-anchor", "middle")
+    .attr("fill", "#fff")
+    .attr("font-family", "monospace")
+    .attr("font-size", 8.2)
+    .attr("font-weight", 700)
+    .text("ATK");
+
+  // Pooling overlay band
+  if (fig8PoolMode === "peak512") {
+    const wEnd = xTok(Math.min(maxTok, 96));
+    const pw = Math.max(22, wEnd - pL);
+    svg1
+      .append("rect")
+      .attr("x", pL)
+      .attr("y", 64)
+      .attr("width", pw)
+      .attr("height", 26)
+      .attr("rx", 4)
+      .attr("fill", pRes.caught ? "rgba(16,185,129,0.22)" : "rgba(239,68,68,0.2)")
+      .attr("stroke", pRes.caught ? "#10b981" : "#ef4444")
+      .attr("stroke-width", 1.6);
+    if (pw >= 62) {
+      svg1
+        .append("text")
+        .attr("x", pL + pw / 2)
+        .attr("y", 80)
+        .attr("text-anchor", "middle")
+        .attr("fill", pRes.caught ? "#34d399" : "#fca5a5")
+        .attr("font-family", "monospace")
+        .attr("font-size", 8.2)
+        .text("512 B slice");
+    }
+    svg1
+      .append("text")
+      .attr("x", pL)
+      .attr("y", 104)
+      .attr("fill", pRes.caught ? "#34d399" : "#fca5a5")
+      .attr("font-family", "monospace")
+      .attr("font-size", 8.4)
+      .text(pRes.caught ? "Single 512 B window reaches tail exploit" : "Single spotlight stuck on front decoy (misses tail)");
+  } else if (fig8PoolMode === "global_max") {
+    const covW = Math.max(24, xTok(pRes.headTokens) - pL);
+    svg1
+      .append("rect")
+      .attr("x", pL)
+      .attr("y", 64)
+      .attr("width", covW)
+      .attr("height", 26)
+      .attr("rx", 4)
+      .attr("fill", "rgba(245,158,11,0.18)")
+      .attr("stroke", "#f59e0b")
+      .attr("stroke-width", 1.6);
+    if (covW >= 74) {
+      svg1
+        .append("text")
+        .attr("x", pL + covW / 2)
+        .attr("y", 80)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#fcd34d")
+        .attr("font-family", "monospace")
+        .attr("font-size", 8.2)
+        .text("Global Max Pool");
+    }
+    svg1
+      .append("text")
+      .attr("x", pL)
+      .attr("y", 104)
+      .attr("fill", "#fcd34d")
+      .attr("font-family", "monospace")
+      .attr("font-size", 8.4)
+      .text(`1 giant max over ${pRes.headTokens.toLocaleString()} tok (benign channels saturate!)`);
+  } else {
+    // Draw overlapping 96-token local windows across head pass + dedicated tail horizon
+    const headCovEnd = xTok(pRes.headTokens);
+    const nHeadDraw = Math.min(10, Math.max(2, Math.round((headCovEnd - pL) / 28)));
+    const stepW = (headCovEnd - pL) / nHeadDraw;
+    for (let i = 0; i < nHeadDraw; i++) {
+      const wx = pL + i * stepW;
+      const ww = Math.min(W1 - pR - wx, stepW * 1.45);
+      svg1
+        .append("rect")
+        .attr("x", wx)
+        .attr("y", i % 2 === 0 ? 64 : 74)
+        .attr("width", Math.max(12, ww))
+        .attr("height", 14)
+        .attr("rx", 3)
+        .attr("fill", "rgba(56,189,248,0.18)")
+        .attr("stroke", "#38bdf8")
+        .attr("stroke-width", 1);
+    }
+    if (pRes.tailHorizonTokens > 0) {
+      const tStart = Math.max(headCovEnd + 4, xTok(pRes.totalTokens - pRes.tailHorizonTokens));
+      svg1
+        .append("rect")
+        .attr("x", tStart)
+        .attr("y", 64)
+        .attr("width", Math.max(24, W1 - pR - tStart))
+        .attr("height", 24)
+        .attr("rx", 4)
+        .attr("fill", "rgba(16,185,129,0.22)")
+        .attr("stroke", "#10b981")
+        .attr("stroke-width", 1.5);
+    }
+    // 32-token AST fine sub-pool spotlight directly on the tail
+    svg1
+      .append("rect")
+      .attr("x", Math.max(pL, tailX - 10))
+      .attr("y", 61)
+      .attr("width", Math.min(W1 - pR - Math.max(pL, tailX - 10), 34))
+      .attr("height", 30)
+      .attr("rx", 4)
+      .attr("fill", "rgba(16,185,129,0.28)")
+      .attr("stroke", "#34d399")
+      .attr("stroke-width", 1.8);
+    svg1
+      .append("text")
+      .attr("x", pL)
+      .attr("y", 104)
+      .attr("fill", "#34d399")
+      .attr("font-family", "monospace")
+      .attr("font-size", 8.4)
+      .text(`${pRes.localWindows} local 96-tok pools + 32-tok AST sub-pool on tail`);
+  }
+
+  // Measured benchmark bars below the timeline
+  const bars = [
+    { lbl: "DecoyBench (600)", pct: pRes.decoyBenchPct, col: pRes.decoyBenchPct >= 90 ? "#10b981" : pRes.decoyBenchPct >= 75 ? "#f59e0b" : "#ef4444" },
+    { lbl: "Suite E 2 KB Pad", pct: pRes.suiteEPad2kPct, col: pRes.suiteEPad2kPct && pRes.suiteEPad2kPct >= 80 ? "#10b981" : "#f59e0b" },
+    { lbl: "Holdout F (700)", pct: fig8PoolMode === "local_pool" ? 92.86 : null, col: "#38bdf8" },
+  ];
+  const bx = d3.scaleLinear().domain([0, 100]).range([122, W1 - 54]);
+  svg1
+    .append("text")
+    .attr("x", pL)
+    .attr("y", 130)
+    .attr("fill", "#93a3b8")
+    .attr("font-family", "monospace")
+    .attr("font-size", 8.8)
+    .text("MEASURED RECALL (FROZEN 111.6 KB WEIGHTS)");
+
+  bars.forEach((b, idx) => {
+    const ry = 144 + idx * 26;
+    svg1
+      .append("text")
+      .attr("x", 116)
+      .attr("y", ry + 11)
+      .attr("text-anchor", "end")
+      .attr("fill", "#cbd5e1")
+      .attr("font-size", 9.6)
+      .text(b.lbl);
+    svg1
+      .append("rect")
+      .attr("x", 122)
+      .attr("y", ry)
+      .attr("width", W1 - 54 - 122)
+      .attr("height", 14)
+      .attr("rx", 3)
+      .attr("fill", "#131a27");
+    if (b.pct !== null) {
+      svg1
+        .append("rect")
+        .attr("x", 122)
+        .attr("y", ry)
+        .attr("width", Math.max(4, bx(b.pct) - 122))
+        .attr("height", 14)
+        .attr("rx", 3)
+        .attr("fill", b.col);
+      svg1
+        .append("text")
+        .attr("x", W1 - 48)
+        .attr("y", ry + 11)
+        .attr("fill", b.col)
+        .attr("font-family", "monospace")
+        .attr("font-size", 9.6)
+        .attr("font-weight", 700)
+        .text(`${b.pct.toFixed(1)}%`);
+    } else {
+      svg1
+        .append("text")
+        .attr("x", 128)
+        .attr("y", ry + 11)
+        .attr("fill", "#64748b")
+        .attr("font-family", "monospace")
+        .attr("font-size", 8.4)
+        .text("Not advanced to one-shot holdout");
+    }
+  });
+
+  // Panel B: Naive M vs Active-Window M_eff Bonferroni Curves
+  const W2 = 360;
+  const H2 = 236;
+  const bL = 46;
+  const bR = 16;
+  const bT = 30;
+  const bB = 34;
+
+  const xb = d3.scaleLinear().domain([1, 42]).range([bL, W2 - bR]);
+  const yb = d3.scaleLinear().domain([-1.6, 2.4]).range([H2 - bB, bT]);
+
+  bStage.html("");
+  const svg2 = bStage
+    .append("svg")
+    .attr("viewBox", `0 0 ${W2} ${H2}`)
+    .attr("role", "img")
+    .attr("aria-label", "Adjusted attack logit under naive Bonferroni M versus active-window Bonferroni M_eff");
+
+  svg2
+    .append("text")
+    .attr("x", bL)
+    .attr("y", 15)
+    .attr("fill", "#34d399")
+    .attr("font-family", "monospace")
+    .attr("font-size", 9.2)
+    .attr("font-weight", 700)
+    .text(`Active M_eff=${cur.mEff}: ${cur.activeScore.toFixed(2)} | Naive M=${cur.m}: ${cur.naiveScore.toFixed(2)}`);
+
+  // Block threshold horizontal line
+  svg2
+    .append("line")
+    .attr("x1", bL)
+    .attr("x2", W2 - bR)
+    .attr("y1", yb(bRes.thresholdLogit))
+    .attr("y2", yb(bRes.thresholdLogit))
+    .attr("stroke", "#f59e0b")
+    .attr("stroke-dasharray", "4,3");
+  svg2
+    .append("text")
+    .attr("x", W2 - bR - 2)
+    .attr("y", yb(bRes.thresholdLogit) - 4)
+    .attr("text-anchor", "end")
+    .attr("fill", "#fbbf24")
+    .attr("font-family", "monospace")
+    .attr("font-size", 8.4)
+    .text("Block threshold (0.20)");
+
+  const lNaive = d3.line().x((d) => xb(d.m)).y((d) => yb(d.naiveScore));
+  const lActive = d3.line().x((d) => xb(d.m)).y((d) => yb(d.activeScore));
+
+  svg2
+    .append("path")
+    .datum(bRes.curve)
+    .attr("d", lNaive)
+    .attr("fill", "none")
+    .attr("stroke", "#ef4444")
+    .attr("stroke-width", 2)
+    .attr("stroke-dasharray", "5,4");
+  svg2
+    .append("path")
+    .datum(bRes.curve)
+    .attr("d", lActive)
+    .attr("fill", "none")
+    .attr("stroke", "#10b981")
+    .attr("stroke-width", 2.5);
+
+  // Active markers at current M
+  svg2
+    .append("line")
+    .attr("x1", xb(cur.m))
+    .attr("x2", xb(cur.m))
+    .attr("y1", bT)
+    .attr("y2", H2 - bB)
+    .attr("stroke", "#334155")
+    .attr("stroke-dasharray", "2,3");
+  svg2
+    .append("circle")
+    .attr("cx", xb(cur.m))
+    .attr("cy", yb(cur.naiveScore))
+    .attr("r", 4.5)
+    .attr("fill", "#ef4444")
+    .attr("stroke", "#0c0f14")
+    .attr("stroke-width", 1.2);
+  svg2
+    .append("circle")
+    .attr("cx", xb(cur.m))
+    .attr("cy", yb(cur.activeScore))
+    .attr("r", 5.2)
+    .attr("fill", "#10b981")
+    .attr("stroke", "#ffffff")
+    .attr("stroke-width", 1.4);
+
+  svg2
+    .append("text")
+    .attr("x", bL + 6)
+    .attr("y", H2 - bB - 18)
+    .attr("fill", "#10b981")
+    .attr("font-family", "monospace")
+    .attr("font-size", 8.6)
+    .text("Green solid: Active M_eff (-0.55 ln M_eff)");
+  svg2
+    .append("text")
+    .attr("x", bL + 6)
+    .attr("y", H2 - bB - 6)
+    .attr("fill", "#f87171")
+    .attr("font-family", "monospace")
+    .attr("font-size", 8.6)
+    .text("Red dashed: Naive M (-0.55 ln M)");
+
+  svg2
+    .append("g")
+    .attr("transform", `translate(0,${H2 - bB})`)
+    .call(d3.axisBottom(xb).tickValues([1, 10, 20, 30, 42]))
+    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
+    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
+
+  svg2
+    .append("g")
+    .attr("transform", `translate(${bL},0)`)
+    .call(d3.axisLeft(yb).ticks(5))
+    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
+    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
+
+  svg2
+    .append("text")
+    .attr("x", (bL + W2 - bR) / 2)
+    .attr("y", H2 - 4)
+    .attr("text-anchor", "middle")
+    .attr("fill", "#93a3b8")
+    .attr("font-size", 9.2)
+    .text("Total 96-token windows scanned (M)");
+
+  svg2
+    .append("text")
+    .attr("x", 13)
+    .attr("y", (bT + H2 - bB) / 2)
+    .attr("text-anchor", "middle")
+    .attr("fill", "#93a3b8")
+    .attr("font-size", 9.2)
+    .attr("transform", `rotate(-90 13 ${(bT + H2 - bB) / 2})`)
+    .text("Adjusted attack logit");
+}
+
 function renderAll() {
   renderFig0Budget();
   renderFig1();
@@ -1463,6 +1932,7 @@ function renderAll() {
   renderFig5();
   renderFig6();
   renderFig7();
+  renderFig8();
 }
 
 renderAll();
@@ -1477,5 +1947,6 @@ window.addEventListener("resize", () => {
     renderFig5();
     renderFig6();
     renderFig7();
+    renderFig8();
   }, 150);
 });

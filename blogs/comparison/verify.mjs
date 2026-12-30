@@ -77,6 +77,10 @@ const requiredIds = [
   "fig6-lat-svg",
   "fig6-ram-toggle",
   "fig6-ram-svg",
+  "fig7-view-toggle",
+  "fig7-decoy-controls",
+  "fig7-decoy-kpis",
+  "fig7-decoy-stage",
 ];
 for (const id of requiredIds) {
   assert.ok(HTML.includes(`id="${id}"`), `Missing DOM id="${id}" in index.html`);
@@ -165,6 +169,23 @@ for (const p of ["clean_get", "clean_post_1kb", "clean_pregate_triggered", "atta
   assert.equal(rows[0].speedTag, "FASTEST");
   assert.ok(rows.every((r) => r.p50 > 0 && r.p99 >= r.p50 && r.loadedRam > 0));
 }
+
+// 10. Anti-distraction 4-approach benchmark & One-Shot Holdout Suite F exact reconciliation
+const decoyRows = sim.getDecoyComparisonRows("decoyRecall");
+assert.equal(decoyRows.length, 6);
+const winner = decoyRows.find((r) => r.key === "winner_local_tcn");
+assert.equal(winner.decoyRecall, 97.3);
+assert.equal(winner.suiteEPad2k, 85.0);
+assert.equal(winner.extraBytes, 0);
+const hf = sim.HOLDOUT_F_RESULTS;
+assert.equal(hf.attacks.reduce((s, r) => s + r.blocked, 0), hf.attackBlocked);
+assert.equal(hf.attacks.reduce((s, r) => s + r.total, 0), hf.attackTotal);
+assert.equal(hf.benign.reduce((s, r) => s + r.blocked, 0), hf.benignBlocked);
+assert.equal(hf.benign.reduce((s, r) => s + r.total, 0), hf.benignTotal);
+assert.equal(hf.attackBlocked, 650);
+assert.equal(hf.postCapAttackBlocked, 649);
+assert.equal(hf.benignBlocked, 215);
+assert.equal(hf.postCapBenignBlocked, 209);
 
 console.log("ALL VERIFICATION CHECKS PASSED:", {
   title: titleMatch[1],

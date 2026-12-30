@@ -628,6 +628,168 @@ export function computeBayesAlertMetrics(tpr, fpr, baseRatePct) {
   };
 }
 
+// =============================================================================
+// PRIMITIVE 8: Single-Pass O(T) Local TCN Pooling, Active-Window Bonferroni
+// (M_eff), and Per-Request 2,048-Token Rollover Math (exact v12.rs mirror)
+// =============================================================================
+
+export const V12_BONF_ALPHA = 0.55;
+export const V12_REQUEST_MAX_TCN_TOKENS = 2048;
+export const V12_HEAD_MAX_TOKENS = 1536;
+export const V12_TAIL_MAX_TOKENS = 512;
+
+export function simulateAntiDistractionPooling(decoyKb, mode = "local_pool") {
+  const decoyBytes = Math.round(decoyKb * 1024);
+  const tailBytes = 34; // payload_tail: '; cat /etc/passwd #
+  const totalBytes = decoyBytes + tailBytes;
+  // Dense punctuation / decoy tokens average ~1.35 bytes/token in 384-vocab
+  const decoyTokens = Math.round(decoyBytes / 1.35);
+  const tailTokens = 16;
+  const totalTokens = decoyTokens + tailTokens;
+
+  if (mode === "peak512") {
+    const inspectedBytes = Math.min(totalBytes, 512);
+    const seesTail = totalBytes <= 512;
+    const netLogit = seesTail ? 2.15 : -2.45;
+    return {
+      mode,
+      decoyKb,
+      decoyBytes,
+      totalBytes,
+      totalTokens,
+      headTokens: Math.min(totalTokens, 96),
+      tailHorizonTokens: 0,
+      localWindows: 1,
+      seesTail,
+      caught: seesTail,
+      netLogit,
+      decoyBenchPct: 77.2,
+      suiteEPad2kPct: 61.0,
+      headline: seesTail
+        ? "Short enough to stay inside one 512 B slice: tail exploit caught."
+        : `Single 512 B spotlight snaps onto early decoy (bytes 0..512) and skips tail at byte ${decoyBytes.toLocaleString()}.`,
+    };
+  }
+
+  if (mode === "global_max") {
+    const coveredTokens = Math.min(totalTokens, V12_REQUEST_MAX_TCN_TOKENS);
+    const seesTail = totalTokens <= V12_REQUEST_MAX_TCN_TOKENS;
+    // Benign morphology channels trained on T <= 96 saturate logarithmically as T grows!
+    const benignSaturation = 1.65 * Math.log(Math.max(1, coveredTokens / 96));
+    const netLogit = Number(((seesTail ? 2.15 : -1.8) - benignSaturation).toFixed(2));
+    const caught = seesTail && netLogit > 0.2;
+    return {
+      mode,
+      decoyKb,
+      decoyBytes,
+      totalBytes,
+      totalTokens,
+      headTokens: coveredTokens,
+      tailHorizonTokens: 0,
+      localWindows: 1,
+      seesTail,
+      caught,
+      netLogit,
+      decoyBenchPct: 57.7,
+      suiteEPad2kPct: null,
+      headline: caught
+        ? "Under ~120 tokens, global max stays close to the 96-token training distribution."
+        : `Benign channels saturate across ${coveredTokens.toLocaleString()} tokens (-${benignSaturation.toFixed(2)} logit drift), dragging the tail score below block threshold (DecoyBench collapses to 57.7%).`,
+    };
+  }
+
+  // Shipped "local_pool": single O(T) TCN pass (1,536 head + 512 dedicated tail horizon)
+  // + 96-token overlapping local pooling (stride 48) + 32-token AST fine sub-pool
+  const headTokens = Math.min(totalTokens, V12_HEAD_MAX_TOKENS);
+  const needsTailPass = totalTokens > V12_HEAD_MAX_TOKENS;
+  const tailHorizonTokens = needsTailPass ? Math.min(totalTokens - headTokens, V12_TAIL_MAX_TOKENS) : 0;
+  const headWindows = Math.max(1, Math.ceil(Math.max(0, headTokens - 96) / 48) + 1);
+  const tailWindows = needsTailPass ? Math.max(1, Math.ceil(Math.max(0, tailHorizonTokens - 96) / 48) + 1) : 0;
+  const localWindows = headWindows + tailWindows;
+  const seesTail = true; // Dedicated 512-token tail horizon covers tail even at 6 KB!
+  const netLogit = 2.05; // 32-token AST fine sub-pool isolates quiet exploit without benign saturation
+  return {
+    mode,
+    decoyKb,
+    decoyBytes,
+    totalBytes,
+    totalTokens,
+    headTokens,
+    tailHorizonTokens,
+    localWindows,
+    seesTail,
+    caught: true,
+    netLogit,
+    decoyBenchPct: 97.3,
+    suiteEPad2kPct: 85.0,
+    headline: needsTailPass
+      ? `Single-pass head (${headTokens} tok) + dedicated tail horizon (${tailHorizonTokens} tok) + 96/32-tok local pools keep activations in-distribution and catch the tail cleanly.`
+      : `Single O(T) TCN pass (${headTokens} tok) pooled across ${localWindows} overlapping 96-token windows + 32-token AST fine pool catches the tail with zero distribution shift.`,
+  };
+}
+
+export function simulateBonferroniDamping(totalWindowsM, scenario = "prose_padding") {
+  const M = Math.max(1, Math.min(42, Math.round(totalWindowsM)));
+  const thresholdLogit = 0.2; // corresponds to calibrated block_th = 0.550 boundary
+  const isProseAttack = scenario === "prose_padding";
+  // Quiet shell exploit behind M-1 windows of plain English prose vs noisy benign 4 KB Markdown doc
+  const rawPeakLogit = isProseAttack ? 1.85 : 0.95;
+
+  function evalAt(m) {
+    const naivePenalty = V12_BONF_ALPHA * Math.log(Math.max(1, m));
+    // Under plain-prose padding, only the 1 (or 2 overlapping) tail windows are active!
+    // Under a genuinely noisy benign doc, ~65% of syntax windows are active.
+    const mEff = isProseAttack ? (m >= 2 ? 2 : 1) : Math.max(1, Math.round(0.65 * m));
+    const activePenalty = V12_BONF_ALPHA * Math.log(Math.max(1, mEff));
+    const naiveScore = rawPeakLogit - naivePenalty;
+    const activeScore = rawPeakLogit - activePenalty;
+    return {
+      m,
+      mEff,
+      naivePenalty: Number(naivePenalty.toFixed(3)),
+      activePenalty: Number(activePenalty.toFixed(3)),
+      naiveScore: Number(naiveScore.toFixed(3)),
+      activeScore: Number(activeScore.toFixed(3)),
+      naiveBlocks: naiveScore >= thresholdLogit,
+      activeBlocks: activeScore >= thresholdLogit,
+    };
+  }
+
+  const curve = [];
+  for (let m = 1; m <= 42; m++) curve.push(evalAt(m));
+  const current = evalAt(M);
+
+  return {
+    scenario,
+    thresholdLogit,
+    rawPeakLogit,
+    current,
+    curve,
+  };
+}
+
+export function simulateMultiLeafRollover(numLongLeaves) {
+  const k = Math.max(1, Math.min(4, Math.round(numLongLeaves)));
+  let remainingBudget = V12_REQUEST_MAX_TCN_TOKENS;
+  let remainingLong = k;
+  const allocations = [];
+  for (let i = 0; i < k; i++) {
+    const share = Math.max(192, Math.floor(remainingBudget / Math.max(1, remainingLong)));
+    const headCap = Math.max(96, Math.min(V12_HEAD_MAX_TOKENS, Math.floor((share * 3) / 4)));
+    const tailCap = Math.max(96, Math.min(V12_TAIL_MAX_TOKENS, Math.max(0, share - headCap)));
+    const spent = headCap + tailCap;
+    allocations.push({ leaf: i + 1, share, headCap, tailCap, total: spent });
+    remainingBudget = Math.max(0, remainingBudget - spent);
+    remainingLong -= 1;
+  }
+  return {
+    numLongLeaves: k,
+    totalBudget: V12_REQUEST_MAX_TCN_TOKENS,
+    totalAllocated: allocations.reduce((s, a) => s + a.total, 0),
+    allocations,
+  };
+}
+
 export default {
   sigmoid,
   silu,
@@ -648,4 +810,11 @@ export default {
   plattProbability,
   interpolateSuiteEAtThreshold,
   computeBayesAlertMetrics,
+  V12_BONF_ALPHA,
+  V12_REQUEST_MAX_TCN_TOKENS,
+  V12_HEAD_MAX_TOKENS,
+  V12_TAIL_MAX_TOKENS,
+  simulateAntiDistractionPooling,
+  simulateBonferroniDamping,
+  simulateMultiLeafRollover,
 };

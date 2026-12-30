@@ -96,6 +96,7 @@ h1 {
 }
 
 section { margin-top: 52px; }
+section[id], li[id] { scroll-margin-top: 86px; }
 h2 {
   font-size: 1.5rem;
   letter-spacing: -0.02em;
@@ -701,6 +702,43 @@ tr.summary-row td { border-top: 2px solid var(--line); background: rgba(56, 189,
   color: #dbe4ef;
 }
 .callout p { max-width: none; }
+
+/* Metric tiles for Holdout F & hardening KPIs */
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 12px 0 16px;
+}
+.metric-tile {
+  background: #0e131c;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.metric-tile .mt-lbl {
+  font-family: var(--mono);
+  font-size: 0.69rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.metric-tile .mt-val {
+  font-family: var(--mono);
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-top: 2px;
+  color: var(--text);
+}
+.metric-tile .mt-sub {
+  font-size: 0.74rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.mt-val.good { color: var(--good); }
+.mt-val.warn { color: var(--warn); }
+.mt-val.bad { color: var(--bad); }
+.mt-val.accent { color: var(--accent); }
 
 details.eng-note {
   margin-top: 14px;

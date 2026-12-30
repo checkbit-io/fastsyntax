@@ -1,5 +1,5 @@
-import { EXPERIMENT_DATA } from "./data.js?v=17";
-import sim from "./simulators.js?v=17";
+import { EXPERIMENT_DATA } from "./data.js?v=18";
+import sim from "./simulators.js?v=18";
 
 const d3 = window.d3;
 const DATA = window.EXPERIMENT_DATA || EXPERIMENT_DATA;
@@ -1859,6 +1859,410 @@ function renderFig6Ram() {
   });
 }
 
+// =============================================================================
+// FIGURE 7: Zero-Retrain Anti-Distraction Benchmark & One-Shot Holdout Suite F
+// =============================================================================
+let fig7View = "approaches"; // "approaches" | "holdout_f"
+let fig7Metric = "decoyRecall"; // "decoyRecall" | "suiteEPad2k" | "stress16kbMs" | "suitesAcFpr"
+
+const FIG7_METRICS = {
+  decoyRecall: {
+    label: "Decoy Attacks Caught (600)",
+    unit: "%",
+    higherIsBetter: true,
+    domainMax: 100,
+    subtitle: "600 disguised decoy payloads (bare unpadded baseline = 100.0%). Higher is better.",
+    mobileSubtitle: "600 decoy payloads (bare = 100%). Higher is better.",
+    fmt: (v) => `${v.toFixed(1)}%`,
+  },
+  suiteEPad2k: {
+    label: "Suite E 2 KB Pad (100)",
+    unit: "%",
+    higherIsBetter: true,
+    domainMax: 100,
+    subtitle: "Suite E 2 KB intra-field padding subgroup. Higher is better.",
+    mobileSubtitle: "Suite E 2 KB intra-field pad. Higher is better.",
+    fmt: (v) => `${v.toFixed(1)}%`,
+  },
+  stress16kbMs: {
+    label: "16 KB Repetitive Latency",
+    unit: " ms",
+    higherIsBetter: false,
+    domainMax: 18,
+    subtitle: "Single-thread median latency on 16 KB repetitive decoy storms. Lower is better.",
+    mobileSubtitle: "16 KB repetitive decoy p50. Lower is better.",
+    fmt: (v) => (v < 1 ? `${Math.round(v * 1000)} µs` : `${v.toFixed(2)} ms`),
+  },
+  suitesAcFpr: {
+    label: "Suites A-C False Alarms",
+    unit: "%",
+    higherIsBetter: false,
+    domainMax: 12,
+    subtitle: "Stateless false-positive rate on 1,503 benign requests across Suites A-C. Lower is better.",
+    mobileSubtitle: "Suites A-C benign FPR (1,503). Lower is better.",
+    fmt: (v) => `${v.toFixed(1)}%`,
+  },
+};
+
+function renderFig7() {
+  const vt = d3.select("#fig7-view-toggle");
+  const ctrl = d3.select("#fig7-decoy-controls");
+  const kpiEl = d3.select("#fig7-decoy-kpis");
+  const stage = d3.select("#fig7-decoy-stage");
+  if (vt.empty() || stage.empty()) return;
+
+  vt.selectAll("button")
+    .data([
+      ["approaches", "4-Approach Comparison"],
+      ["holdout_f", "One-Shot Holdout Suite F (1,200)"],
+    ])
+    .join("button")
+    .attr("class", (d) => `btn ${fig7View === d[0] ? "active" : ""}`)
+    .attr("aria-pressed", (d) => (fig7View === d[0] ? "true" : "false"))
+    .text((d) => d[1])
+    .on("click", (_, d) => {
+      fig7View = d[0];
+      renderFig7();
+    });
+
+  if (fig7View === "approaches") {
+    ctrl.style("display", "flex");
+    ctrl
+      .selectAll("button")
+      .data(Object.keys(FIG7_METRICS))
+      .join("button")
+      .attr("class", (k) => `btn ${fig7Metric === k ? "active" : ""}`)
+      .attr("aria-pressed", (k) => (fig7Metric === k ? "true" : "false"))
+      .text((k) => FIG7_METRICS[k].label)
+      .on("click", (_, k) => {
+        fig7Metric = k;
+        renderFig7();
+      });
+
+    kpiEl.html(`
+      <div class="metric-tile">
+        <div class="mt-lbl">Decoy Attack Recall</div>
+        <div class="mt-val good">77.2% → 97.3%</div>
+        <div class="mt-sub">584/600 caught (+20.1 pp)</div>
+      </div>
+      <div class="metric-tile">
+        <div class="mt-lbl">Suite E 2 KB Pad</div>
+        <div class="mt-val good">61.0% → 85.0%</div>
+        <div class="mt-sub">Suite E BalAcc 92.59% → 93.50%</div>
+      </div>
+      <div class="metric-tile">
+        <div class="mt-lbl">16 KB Repetitive p50</div>
+        <div class="mt-val accent">16.2 ms → 314 µs</div>
+        <div class="mt-sub">51× faster (9.5× on 4 KB benign)</div>
+      </div>
+      <div class="metric-tile">
+        <div class="mt-lbl">Added Model Bytes</div>
+        <div class="mt-val good">0 Bytes</div>
+        <div class="mt-sub">Frozen 114,254 B (111.58 KB) bundle</div>
+      </div>
+    `);
+
+    const meta = FIG7_METRICS[fig7Metric];
+    const rows = sim.getDecoyComparisonRows(fig7Metric);
+    const mob = isMobile();
+    const W = mob ? 420 : 800;
+    const padL = mob ? 148 : 300;
+    const padR = mob ? 82 : 114;
+    const padT = 36;
+    const rowH = mob ? 38 : 40;
+    const H = padT + rows.length * rowH + 26;
+
+    const x = d3.scaleLinear().domain([0, meta.domainMax]).range([padL, W - padR]);
+
+    stage.html("");
+    const svg = stage
+      .append("svg")
+      .attr("viewBox", `0 0 ${W} ${H}`)
+      .attr("role", "img")
+      .attr("aria-label", `Four-approach anti-distraction comparison on ${meta.label}`);
+
+    svg
+      .append("text")
+      .attr("x", mob ? 4 : padL)
+      .attr("y", 16)
+      .attr("fill", "#93a3b8")
+      .attr("font-family", "monospace")
+      .attr("font-size", mob ? 8.6 : 10)
+      .text(mob ? meta.mobileSubtitle : meta.subtitle);
+
+    const ticks = x.ticks(mob ? 4 : 5);
+    ticks.forEach((tv) => {
+      svg
+        .append("line")
+        .attr("x1", x(tv))
+        .attr("x2", x(tv))
+        .attr("y1", padT - 4)
+        .attr("y2", H - 22)
+        .attr("stroke", "#202a3b")
+        .attr("stroke-dasharray", "3,3");
+      svg
+        .append("text")
+        .attr("x", x(tv))
+        .attr("y", H - 6)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#64748b")
+        .attr("font-family", "monospace")
+        .attr("font-size", 9.5)
+        .text(`${tv}${meta.unit}`);
+    });
+
+    rows.forEach((d, i) => {
+      const cy = padT + i * rowH + rowH / 2;
+      const isWinner = d.key === "winner_local_tcn";
+      const g = svg.append("g").style("cursor", "pointer");
+
+      if (isWinner) {
+        g.append("rect")
+          .attr("x", 2)
+          .attr("y", padT + i * rowH + 2)
+          .attr("width", W - 4)
+          .attr("height", rowH - 4)
+          .attr("rx", 6)
+          .attr("fill", "rgba(16,185,129,0.08)")
+          .attr("stroke", "rgba(16,185,129,0.32)");
+      }
+
+      g.append("text")
+        .attr("x", padL - 10)
+        .attr("y", cy + 4)
+        .attr("text-anchor", "end")
+        .attr("fill", isWinner ? "#ecfdf5" : "#cbd5e1")
+        .attr("font-size", mob ? 9.5 : 11.4)
+        .attr("font-weight", isWinner ? 700 : 500)
+        .text(mob ? d.mobileShort : d.short);
+
+      g.append("rect")
+        .attr("x", padL)
+        .attr("y", cy - 9)
+        .attr("width", W - padL - padR)
+        .attr("height", 18)
+        .attr("rx", 4)
+        .attr("fill", "#101622");
+
+      if (d.value === null || d.value === undefined) {
+        g.append("text")
+          .attr("x", padL + 8)
+          .attr("y", cy + 4)
+          .attr("fill", "#94a3b8")
+          .attr("font-family", "monospace")
+          .attr("font-size", mob ? 8.4 : 9.6)
+          .text("Eliminated in Round 1 (57.7% decoy recall)");
+      } else {
+        const bw = Math.max(4, x(Math.min(meta.domainMax, d.value)) - padL);
+        g.append("rect")
+          .attr("x", padL)
+          .attr("y", cy - 9)
+          .attr("width", bw)
+          .attr("height", 18)
+          .attr("rx", 4)
+          .attr("fill", d.color)
+          .attr("fill-opacity", isWinner ? 0.92 : 0.72);
+
+        g.append("text")
+          .attr("x", W - padR + 8)
+          .attr("y", cy + 4)
+          .attr("fill", isWinner ? "#34d399" : "#e2e8f0")
+          .attr("font-family", "monospace")
+          .attr("font-size", mob ? 9.5 : 11)
+          .attr("font-weight", 700)
+          .text(`${meta.fmt(d.value)}${d.extraBytes > 0 && !mob ? " (+2 KB)" : ""}`);
+      }
+
+      g.on("mouseenter", (evt) =>
+        showTip(
+          evt,
+          `<div class="tt-title" style="color:${d.color}">${d.short}</div>
+           <div class="tt-row"><span>Decoy Recall:</span><strong>${d.decoyRecall.toFixed(1)}%</strong></div>
+           <div class="tt-row"><span>Suite E 2 KB Pad:</span><strong>${d.suiteEPad2k !== null ? `${d.suiteEPad2k.toFixed(1)}%` : "Eliminated R1"}</strong></div>
+           <div class="tt-row"><span>16 KB Repetitive p50:</span><strong>${d.stress16kbMs !== null ? (d.stress16kbMs < 1 ? `${Math.round(d.stress16kbMs * 1000)} µs` : `${d.stress16kbMs.toFixed(2)} ms`) : "Eliminated R1"}</strong></div>
+           <div class="tt-row"><span>Extra model bytes:</span><strong>${d.tag}</strong></div>
+           <div class="tt-sub">${d.note}</div>`
+        )
+      )
+        .on("mousemove", moveTip)
+        .on("mouseleave", hideTip);
+    });
+  } else {
+    ctrl.style("display", "none");
+    const hf = sim.HOLDOUT_F_RESULTS;
+    kpiEl.html(`
+      <div class="metric-tile">
+        <div class="mt-lbl">One-Shot Attack Catch</div>
+        <div class="mt-val good">${hf.attackRecallPct.toFixed(1)}%</div>
+        <div class="mt-sub">${hf.attackBlocked}/${hf.attackTotal} (${hf.postCapAttackBlocked}/${hf.attackTotal} after cap)</div>
+      </div>
+      <div class="metric-tile">
+        <div class="mt-lbl">4 KB Markdown / JSON FP</div>
+        <div class="mt-val good">5.0% / 5.0%</div>
+        <div class="mt-sub">5/100 each on long docs</div>
+      </div>
+      <div class="metric-tile">
+        <div class="mt-lbl">4 KB Non-Rep Regex Fix</div>
+        <div class="mt-val accent">93.5× Faster</div>
+        <div class="mt-sub">7,855 µs → 47 to 84 µs (UTF-8 flat)</div>
+      </div>
+      <div class="metric-tile">
+        <div class="mt-lbl">4×4 KB JSON Flood Cap</div>
+        <div class="mt-val accent">18.3 → 10.5 ms</div>
+        <div class="mt-sub">2,048-tok per-request ceiling</div>
+      </div>
+    `);
+
+    const mob = isMobile();
+    const W = mob ? 420 : 800;
+    const padL = mob ? 156 : 268;
+    const padR = mob ? 66 : 110;
+    const rowH = 30;
+    const atkTop = 32;
+    const benTop = atkTop + hf.attacks.length * rowH + 42;
+    const H = benTop + hf.benign.length * rowH + 26;
+    const x = d3.scaleLinear().domain([0, 100]).range([padL, W - padR]);
+
+    stage.html("");
+    const svg = stage
+      .append("svg")
+      .attr("viewBox", `0 0 ${W} ${H}`)
+      .attr("role", "img")
+      .attr("aria-label", "One-Shot Cold Blind Holdout Suite F attack recall and long-document benign false positive rates");
+
+    [0, 25, 50, 75, 100].forEach((tv) => {
+      svg
+        .append("line")
+        .attr("x1", x(tv))
+        .attr("x2", x(tv))
+        .attr("y1", atkTop - 4)
+        .attr("y2", H - 20)
+        .attr("stroke", "#202a3b")
+        .attr("stroke-dasharray", "3,3");
+      svg
+        .append("text")
+        .attr("x", x(tv))
+        .attr("y", H - 5)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#64748b")
+        .attr("font-family", "monospace")
+        .attr("font-size", 9.4)
+        .text(`${tv}%`);
+    });
+
+    svg
+      .append("text")
+      .attr("x", mob ? 4 : padL)
+      .attr("y", 16)
+      .attr("fill", "#34d399")
+      .attr("font-family", "monospace")
+      .attr("font-size", mob ? 8.6 : 10)
+      .attr("font-weight", 700)
+      .text(mob ? "UNSEEN ATTACKS CAUGHT (700) · HIGHER IS BETTER →" : "UNSEEN ATTACK REGIMES CAUGHT (%) · 700 REQUESTS · HIGHER IS BETTER →");
+
+    hf.attacks.forEach((d, i) => {
+      const cy = atkTop + i * rowH + rowH / 2;
+      const g = svg.append("g").style("cursor", "pointer");
+      g.append("text")
+        .attr("x", padL - 10)
+        .attr("y", cy + 4)
+        .attr("text-anchor", "end")
+        .attr("fill", "#dbe4ef")
+        .attr("font-size", mob ? 9.2 : 11)
+        .text(mob ? d.mobileLabel : d.label);
+      g.append("rect")
+        .attr("x", padL)
+        .attr("y", cy - 7)
+        .attr("width", W - padL - padR)
+        .attr("height", 14)
+        .attr("rx", 3)
+        .attr("fill", "#101622");
+      g.append("rect")
+        .attr("x", padL)
+        .attr("y", cy - 7)
+        .attr("width", Math.max(4, x(d.pct) - padL))
+        .attr("height", 14)
+        .attr("rx", 3)
+        .attr("fill", d.pct >= 90 ? "#10b981" : "#38bdf8");
+      g.append("text")
+        .attr("x", W - padR + 8)
+        .attr("y", cy + 4)
+        .attr("fill", "#34d399")
+        .attr("font-family", "monospace")
+        .attr("font-size", mob ? 9.2 : 10.5)
+        .attr("font-weight", 700)
+        .text(mob ? `${d.pct.toFixed(0)}%` : `${d.pct.toFixed(0)}% (${d.blocked}/${d.total})`);
+
+      g.on("mouseenter", (evt) =>
+        showTip(
+          evt,
+          `<div class="tt-title" style="color:#34d399">${d.label}</div>
+           <div class="tt-row"><span>Caught:</span><strong>${d.blocked}/${d.total} (${d.pct.toFixed(1)}%)</strong></div>
+           <div class="tt-row"><span>Median / p99 latency:</span><strong>${d.p50Label} / ${d.p99Label}</strong></div>`
+        )
+      )
+        .on("mousemove", moveTip)
+        .on("mouseleave", hideTip);
+    });
+
+    svg
+      .append("text")
+      .attr("x", mob ? 4 : padL)
+      .attr("y", benTop - 12)
+      .attr("fill", "#fbbf24")
+      .attr("font-family", "monospace")
+      .attr("font-size", mob ? 8.6 : 10)
+      .attr("font-weight", 700)
+      .text(mob ? "LONG BENIGN FALSE ALARMS (500) · ← LOWER IS BETTER" : "LONG-DOCUMENT BENIGN FALSE ALARMS (%) · 500 REQUESTS · ← LOWER IS BETTER");
+
+    hf.benign.forEach((d, i) => {
+      const cy = benTop + i * rowH + rowH / 2;
+      const col = d.pct <= 10 ? "#10b981" : d.pct <= 30 ? "#f59e0b" : "#ef4444";
+      const g = svg.append("g").style("cursor", "pointer");
+      g.append("text")
+        .attr("x", padL - 10)
+        .attr("y", cy + 4)
+        .attr("text-anchor", "end")
+        .attr("fill", "#dbe4ef")
+        .attr("font-size", mob ? 9.2 : 11)
+        .text(mob ? d.mobileLabel : d.label);
+      g.append("rect")
+        .attr("x", padL)
+        .attr("y", cy - 7)
+        .attr("width", W - padL - padR)
+        .attr("height", 14)
+        .attr("rx", 3)
+        .attr("fill", "#101622");
+      g.append("rect")
+        .attr("x", padL)
+        .attr("y", cy - 7)
+        .attr("width", Math.max(4, x(d.pct) - padL))
+        .attr("height", 14)
+        .attr("rx", 3)
+        .attr("fill", col);
+      g.append("text")
+        .attr("x", W - padR + 8)
+        .attr("y", cy + 4)
+        .attr("fill", col)
+        .attr("font-family", "monospace")
+        .attr("font-size", mob ? 9.2 : 10.5)
+        .attr("font-weight", 700)
+        .text(mob ? `${d.pct.toFixed(0)}%` : `${d.pct.toFixed(0)}% (${d.blocked}/${d.total})`);
+
+      g.on("mouseenter", (evt) =>
+        showTip(
+          evt,
+          `<div class="tt-title" style="color:${col}">${d.label}</div>
+           <div class="tt-row"><span>False alarms:</span><strong>${d.blocked}/${d.total} (${d.pct.toFixed(1)}%)</strong></div>
+           <div class="tt-sub">${d.note}</div>`
+        )
+      )
+        .on("mousemove", moveTip)
+        .on("mouseleave", hideTip);
+    });
+  }
+}
+
 // ── Initial Render + Scroll-Triggered Fig 4 Orb + Responsive Resize ──
 function renderAll() {
   renderFig1();
@@ -1868,6 +2272,7 @@ function renderAll() {
   renderFig5();
   renderFig6Latency();
   renderFig6Ram();
+  renderFig7();
 }
 
 renderAll();
@@ -1898,5 +2303,6 @@ window.addEventListener("resize", () => {
     renderFig5();
     renderFig6Latency();
     renderFig6Ram();
+    renderFig7();
   }, 140);
 });

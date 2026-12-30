@@ -23,12 +23,12 @@ assert.ok(titleMatch[1].length <= 80, `Title too long: ${titleMatch[1].length}`)
 assert.ok(fs.existsSync(new URL("./vendor/d3.v7.min.js", import.meta.url)), "Missing local vendor/d3.v7.min.js");
 assert.ok(HTML.includes('src="vendor/d3.v7.min.js"'), "index.html must load local D3 v7");
 
-// 2. All references [1]..[11] defined and used
+// 2. All references [1]..[12] defined and used
 const used = new Set([...HTML.matchAll(/href="#(ref-\d+)"/g)].map((m) => m[1]));
 const defined = new Set([...HTML.matchAll(/id="(ref-\d+)"/g)].map((m) => m[1]));
 for (const r of used) assert.ok(defined.has(r), `Missing ref definition: ${r}`);
 for (const r of defined) assert.ok(used.has(r), `Unused ref definition: ${r}`);
-assert.equal(defined.size, 11);
+assert.equal(defined.size, 12);
 
 // 3. Zero banned phrases or filler
 for (const banned of [
@@ -98,6 +98,15 @@ const requiredIds = [
   "fig7-bayes-cards",
   "fig7-cal-svg",
   "fig7-roc-svg",
+  "fig8-verdict-banner",
+  "fig8-pool-mode",
+  "fig8-decoy-slider",
+  "fig8-decoy-val",
+  "fig8-pool-svg",
+  "fig8-bonf-mode",
+  "fig8-win-slider",
+  "fig8-win-val",
+  "fig8-bonf-svg",
 ];
 for (const id of requiredIds) {
   assert.ok(HTML.includes(`id="${id}"`), `Missing DOM id="${id}" in index.html`);
@@ -202,6 +211,30 @@ assert.equal(op55.fpr, 0.0256);
 const b01 = sim.computeBayesAlertMetrics(op55.tpr, op55.fpr, 0.1);
 const b32 = sim.computeBayesAlertMetrics(op55.tpr, op55.fpr, 32.0);
 assert.ok(b01.precisionPct < 5.0 && b32.precisionPct > 90.0, "Bayes base-rate contrast must hold");
+
+// 13. Primitive 8 math: Local TCN pooling beats Peak 512 B & Global Max; Active Bonferroni beats Naive M; Rollover cap == 2048
+const pPeak = sim.simulateAntiDistractionPooling(2.5, "peak512");
+const pGlob = sim.simulateAntiDistractionPooling(2.5, "global_max");
+const pLoc = sim.simulateAntiDistractionPooling(2.5, "local_pool");
+assert.equal(pPeak.caught, false, "Single 512 B peak must miss 2.5 KB decoy tail");
+assert.equal(pGlob.caught, false, "Naive global max must saturate on 2.5 KB decoy");
+assert.equal(pLoc.caught, true, "Single-pass local pool must catch 2.5 KB decoy tail");
+assert.equal(pLoc.decoyBenchPct, 97.3);
+
+const bonfAtk = sim.simulateBonferroniDamping(41, "prose_padding");
+assert.equal(bonfAtk.current.naiveBlocks, false, "Naive M=41 Bonferroni must allow quiet exploit via -2.04 logit discount");
+assert.equal(bonfAtk.current.activeBlocks, true, "Active M_eff Bonferroni must block quiet exploit behind plain prose");
+
+const bonfBen = sim.simulateBonferroniDamping(36, "noisy_benign");
+assert.equal(bonfBen.current.activeBlocks, false, "Active M_eff must still damp noisy multi-window benign docs below threshold");
+
+const roll1 = sim.simulateMultiLeafRollover(1);
+const roll4 = sim.simulateMultiLeafRollover(4);
+assert.equal(roll1.totalAllocated, 2048);
+assert.equal(roll1.allocations[0].headCap, 1536);
+assert.equal(roll1.allocations[0].tailCap, 512);
+assert.equal(roll4.totalAllocated, 2048);
+assert.equal(roll4.allocations[3].total, 512);
 
 console.log("ALL HOW-IT-WORKS VERIFICATION CHECKS PASSED:", {
   title: titleMatch[1],
