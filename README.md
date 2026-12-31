@@ -4,7 +4,7 @@
 
 FastSyntax inspects incoming HTTP requests for web attacks like SQL injection, XSS, command injection, and path traversal. The entire model fits in a **122 KB** SafeTensors file, runs inside your Rust service with zero Python or sidecars, and adds under a millisecond to typical requests.
 
-[Benchmark Essay](blogs/comparison/index.html) · [How It Works](blogs/how-it-works/index.html) · [Hugging Face Weights](https://huggingface.co/checkbit/fastsyntax) · [Technical Reference](docs/TECHNICAL.md) · Apache-2.0
+[Hugging Face Weights](https://huggingface.co/checkbit/fastsyntax) · [Technical Reference](docs/TECHNICAL.md) · [Benchmark JSON](docs/experiment_results.json) · Apache-2.0
 
 ---
 
@@ -74,7 +74,7 @@ Use `RequestContext { watch_only: true }` with `evaluate_with_context(...)` to m
 
 ## Benchmark Summary
 
-Tested in 4-CPU Docker containers across 16,447 requests (real browser traffic, standard APIs, evasion tricks, buried payloads, and external GoTestWAF). Full breakdown, ablation study, and raw JSON live in [Technical Reference](docs/TECHNICAL.md) and the [Benchmark Essay](blogs/comparison/index.html).
+Tested in 4-CPU Docker containers across 16,447 requests (real browser traffic, standard APIs, evasion tricks, buried payloads, and external GoTestWAF). Full breakdown, ablation study, and raw JSON live in [Technical Reference](docs/TECHNICAL.md) and [docs/experiment_results.json](docs/experiment_results.json).
 
 | Engine | Model Size | Combined Suites A–E (Bal. Acc) | Cold Blind Suite E | Blind Holdout G | GoTestWAF (Plain+URL) | Clean GET p50 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -96,7 +96,7 @@ Tested in 4-CPU Docker containers across 16,447 requests (real browser traffic, 
 ## Learn More
 
 - [Technical Reference](docs/TECHNICAL.md): architecture diagram, exact SafeTensors byte map, neural-vs-rules ablation, and full 7-suite Docker protocol.
-- [Interactive Essays](blogs/): preview locally with `python3 -m http.server 8792 --directory blogs`.
+- [Raw Benchmark JSON](docs/experiment_results.json): per-split Docker counts across all 6 engine configurations.
 - [Hugging Face Model Card](hf-release/README.md): standalone weights and verification script (`python3 hf-release/verify_safetensors.py`).
 
 ## License

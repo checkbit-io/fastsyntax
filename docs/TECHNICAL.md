@@ -51,7 +51,7 @@ flowchart LR
 
 </details>
 
-For interactive visual walkthroughs of every mathematical step, open [`blogs/how-it-works/index.html`](../blogs/how-it-works/index.html).
+For step-by-step details of the SafeTensors layout and ablation results, see Sections 2 and 4 below.
 
 ---
 
@@ -77,7 +77,7 @@ The complete model lives in one self-contained file: [`models/fastsyntax-v13.3.s
 
 ## 3. Docker Benchmarks
 
-Full interactive charts live in [`blogs/comparison/index.html`](../blogs/comparison/index.html), and raw per-split counts live in [`blogs/comparison/experiment_results.json`](../blogs/comparison/experiment_results.json).
+Raw per-split counts across all 6 engine configurations live in [`docs/experiment_results.json`](experiment_results.json).
 
 ### Detection Accuracy (Balanced Accuracy, with Recall / FPR)
 
@@ -129,4 +129,4 @@ Each configuration below was calibrated strictly on the disjoint `cal_v13` split
 - **Base64-wrapped attacks:** Stage 1 skips speculative Base64 decoding of opaque blobs to avoid inspecting JWTs and OAuth tokens. This lowers recall on GoTestWAF `Base64Flat` (`30.2%` vs. Alderson v3.0.0's `81.7%`), while keeping Plain+URL recall at `88.7%` (`394/444`).
 - **Long-document latency & memory:** Full 8,192-token scans take `7.25 ms` p50 on 6–14 KB Blind Holdout G docs (vs. `1.35 ms` for Alderson v3.0.0's prefilter cascade), and 1–4 MB lazy-DFA caches put loaded 4-worker RAM at `91.6 MiB` (above ModSecurity PL1's `56.6 MiB`).
 - **Base-rate & open-weight risk:** At `0.1%` live attack prevalence, raw alert precision on Suite E is `~3.0%` before route tuning, and published weights allow white-box probing. Always pair payload filtering with parameterized queries, output encoding, and authorization checks. See [`SECURITY.md`](../SECURITY.md).
-- **Broader WAF ecosystem:** Full WAAP platforms such as `open-appsec`, `SafeLine`, `CrowdSec WAF`, `BunkerWeb`, and whitelist modules like `NAXSI` focus on online per-app learning, admin UIs, or IP reputation feeds. See the landscape table inside [`blogs/comparison/index.html`](../blogs/comparison/index.html).
+- **Broader WAF ecosystem:** Full WAAP platforms such as `open-appsec`, `SafeLine`, `CrowdSec WAF`, `BunkerWeb`, and whitelist modules like `NAXSI` focus on online per-app learning, admin UIs, or IP reputation feeds rather than an embeddable, inspectable SafeTensors payload classifier.
