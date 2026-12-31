@@ -956,8 +956,10 @@ mod avx2_kernels {
     use super::QMatV13;
     use std::arch::x86_64::*;
 
-    /// Exact x86_64 AVX2 4-token tiled INT8 GEMM via `_mm256_maddubs_epi16` + `_mm256_madd_epi16`.
-    /// Uses exact identity: `sum(x_i8 * w_i8) = sum((x_i8 + 128)_u8 * w_i8) - 128 * sum(w_i8)`.
+    /// Exact x86_64 AVX2 4-token tiled INT8 GEMM via `_mm256_cvtepi8_epi16` + `_mm256_madd_epi16`.
+    /// Unlike `_mm256_maddubs_epi16` (which saturates signed `i16` pair sums when `u8 * i8` exceeds
+    /// `32,767`), widening `i8 -> i16` and multiplying directly into `i32` is overflow-free for all
+    /// `i8` inputs (`[-128, 127]`) and needs no `^ 0x80` bias correction pass.
     #[target_feature(enable = "avx2")]
     pub unsafe fn matmul_4tok_avx2(
         mat: &QMatV13,
@@ -967,65 +969,64 @@ mod avx2_kernels {
     ) {
         let rows = mat.rows;
         let cols = mat.cols;
-        let ones16 = _mm256_set1_epi16(1);
-        let bias128 = _mm256_set1_epi8(-128i8); // xor with 0x80 maps i8 [-128,127] -> u8 [0,255]!
-
-        // Shift 4 token vectors into unsigned u8 [0..255] once
-        let mut xu = [0u8; 4 * 64];
-        for m in 0..4 {
-            for k in 0..cols {
-                xu[m * cols + k] = (x_i8_4[m * cols + k] as u8) ^ 0x80;
-            }
-        }
-        let _ = bias128;
+        let x_ptr = x_i8_4.as_ptr();
 
         for r in 0..rows {
             let w_ptr = mat.w_i8.as_ptr().add(r * cols);
-            let corr = 128i32 * mat.row_sum_w[r];
-            let mut sums = [0i32; 4];
+            let mut acc0 = _mm256_setzero_si256();
+            let mut acc1 = _mm256_setzero_si256();
+            let mut acc2 = _mm256_setzero_si256();
+            let mut acc3 = _mm256_setzero_si256();
 
             let mut k = 0usize;
-            if cols >= 32 {
-                let wv = _mm256_loadu_si256(w_ptr as *const __m256i);
-                for m in 0..4 {
-                    let xv = _mm256_loadu_si256(xu.as_ptr().add(m * cols) as *const __m256i);
-                    let prod16 = _mm256_maddubs_epi16(xv, wv);
-                    let prod32 = _mm256_madd_epi16(prod16, ones16);
-                    let lo = _mm256_castsi256_si128(prod32);
-                    let hi = _mm256_extracti128_si256::<1>(prod32);
-                    let s128 = _mm_add_epi32(lo, hi);
-                    let s64 = _mm_add_epi32(s128, _mm_srli_si128::<8>(s128));
-                    let s32 = _mm_add_epi32(s64, _mm_srli_si128::<4>(s64));
-                    sums[m] += _mm_cvtsi128_si32(s32);
-                }
-                k = 32;
-            }
-            if k + 16 <= cols {
-                let ones16_128 = _mm_set1_epi16(1);
-                let wv = _mm_loadu_si128(w_ptr.add(k) as *const __m128i);
-                for m in 0..4 {
-                    let xv = _mm_loadu_si128(xu.as_ptr().add(m * cols + k) as *const __m128i);
-                    let prod16 = _mm_maddubs_epi16(xv, wv);
-                    let prod32 = _mm_madd_epi16(prod16, ones16_128);
-                    let s64 = _mm_add_epi32(prod32, _mm_srli_si128::<8>(prod32));
-                    let s32 = _mm_add_epi32(s64, _mm_srli_si128::<4>(s64));
-                    sums[m] += _mm_cvtsi128_si32(s32);
-                }
+            while k + 16 <= cols {
+                let wv = _mm256_cvtepi8_epi16(_mm_loadu_si128(w_ptr.add(k) as *const __m128i));
+                let x0 = _mm256_cvtepi8_epi16(_mm_loadu_si128(x_ptr.add(k) as *const __m128i));
+                let x1 =
+                    _mm256_cvtepi8_epi16(_mm_loadu_si128(x_ptr.add(cols + k) as *const __m128i));
+                let x2 = _mm256_cvtepi8_epi16(_mm_loadu_si128(
+                    x_ptr.add(2 * cols + k) as *const __m128i
+                ));
+                let x3 = _mm256_cvtepi8_epi16(_mm_loadu_si128(
+                    x_ptr.add(3 * cols + k) as *const __m128i
+                ));
+                acc0 = _mm256_add_epi32(acc0, _mm256_madd_epi16(x0, wv));
+                acc1 = _mm256_add_epi32(acc1, _mm256_madd_epi16(x1, wv));
+                acc2 = _mm256_add_epi32(acc2, _mm256_madd_epi16(x2, wv));
+                acc3 = _mm256_add_epi32(acc3, _mm256_madd_epi16(x3, wv));
                 k += 16;
             }
+
+            #[inline(always)]
+            unsafe fn hsum_i32_256(v: __m256i) -> i32 {
+                let lo = _mm256_castsi256_si128(v);
+                let hi = _mm256_extracti128_si256::<1>(v);
+                let s128 = _mm_add_epi32(lo, hi);
+                let s64 = _mm_add_epi32(s128, _mm_srli_si128::<8>(s128));
+                let s32 = _mm_add_epi32(s64, _mm_srli_si128::<4>(s64));
+                _mm_cvtsi128_si32(s32)
+            }
+
+            let mut s0 = hsum_i32_256(acc0);
+            let mut s1 = hsum_i32_256(acc1);
+            let mut s2 = hsum_i32_256(acc2);
+            let mut s3 = hsum_i32_256(acc3);
+
             while k < cols {
                 let wk = *w_ptr.add(k) as i32;
-                for m in 0..4 {
-                    sums[m] += (xu[m * cols + k] as i32) * wk;
-                }
+                s0 += (*x_ptr.add(k) as i32) * wk;
+                s1 += (*x_ptr.add(cols + k) as i32) * wk;
+                s2 += (*x_ptr.add(2 * cols + k) as i32) * wk;
+                s3 += (*x_ptr.add(3 * cols + k) as i32) * wk;
                 k += 1;
             }
 
             let sc = mat.scales[r];
             let b = mat.bias[r];
-            for m in 0..4 {
-                out_4[m * rows + r] = b + ((sums[m] - corr) as f32) * (sc * x_sc_4[m]);
-            }
+            out_4[r] = b + (s0 as f32) * (sc * x_sc_4[0]);
+            out_4[rows + r] = b + (s1 as f32) * (sc * x_sc_4[1]);
+            out_4[2 * rows + r] = b + (s2 as f32) * (sc * x_sc_4[2]);
+            out_4[3 * rows + r] = b + (s3 as f32) * (sc * x_sc_4[3]);
         }
     }
 }
