@@ -66,7 +66,7 @@ export const EXPERIMENT_DATA = {
       "proxy_arch": "Standalone pure-Rust HTTP proxy (checkbit-proxy --syntax-only --workers 4, --cpus=4)",
       "bundle_format": "SafeTensors (safetensors v0.8.0)",
       "bundle_file": "fastsyntax-v13.3.safetensors",
-      "hf_url": "https://huggingface.co/checkbit/fastsyntax-v13.3",
+      "hf_url": "https://huggingface.co/checkbit/fastsyntax",
       "tensor_count": 70,
       "safetensors_header_bytes": 6632,
       "tensor_payload_bytes": 118114,

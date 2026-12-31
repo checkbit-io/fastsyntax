@@ -4,7 +4,7 @@
 
 FastSyntax inspects incoming HTTP requests for web attacks like SQL injection, XSS, command injection, and path traversal. The entire model fits in a **122 KB** SafeTensors file, runs inside your Rust service with zero Python or sidecars, and adds under a millisecond to typical requests.
 
-[Benchmark Essay](blogs/comparison/index.html) · [How It Works](blogs/how-it-works/index.html) · [Hugging Face Weights](https://huggingface.co/checkbit/fastsyntax-v13.3) · [Technical Reference](docs/TECHNICAL.md) · Apache-2.0
+[Benchmark Essay](blogs/comparison/index.html) · [How It Works](blogs/how-it-works/index.html) · [Hugging Face Weights](https://huggingface.co/checkbit/fastsyntax) · [Technical Reference](docs/TECHNICAL.md) · Apache-2.0
 
 ---
 

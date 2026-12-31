@@ -27,6 +27,6 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           test -n "$HF_TOKEN" || { echo "HF_TOKEN secret is not configured"; exit 1; }
-          hf upload checkbit/fastsyntax-v13.3 hf-release . \
+          hf upload checkbit/fastsyntax hf-release . \
             --repo-type model \
             --commit-message "Sync fastsyntax v13.3 from GitHub (${GITHUB_SHA::7})"

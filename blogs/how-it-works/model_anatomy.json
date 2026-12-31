@@ -4,7 +4,7 @@
     "bundle_format": "SafeTensors (safetensors v0.8.0)",
     "bundle_file": "fastsyntax-v13.3.safetensors",
     "bundle_sha256": "96d9672ba562227a6bf60ce63f651c4c60b079c3e351d3ac535ddde7a00d6aa7",
-    "hf_url": "https://huggingface.co/checkbit/fastsyntax-v13.3",
+    "hf_url": "https://huggingface.co/checkbit/fastsyntax",
     "tensor_count": 70,
     "safetensors_header_bytes": 6632,
     "safetensors_header_kb": 6.48,
