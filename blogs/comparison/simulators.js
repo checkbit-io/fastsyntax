@@ -17,12 +17,12 @@ export const ALL_ENGINES = [
 ];
 
 export const ENGINE_STYLE = {
-  fastsyntax_v13_3: { color: "#10b981", shape: "circle", short: "FastSyntax v13.3" },
-  alderson_v3: { color: "#8b5cf6", shape: "triangle", short: "Alderson v3.0.0" },
-  modsec_pl1: { color: "#f59e0b", shape: "diamond", short: "ModSecurity PL1" },
-  coraza_pl1: { color: "#ef4444", shape: "square", short: "Coraza PL1" },
-  modsec_pl2: { color: "#d97706", shape: "diamond", short: "ModSecurity PL2" },
-  coraza_pl2: { color: "#dc2626", shape: "square", short: "Coraza PL2" },
+  fastsyntax_v13_3: { color: "#2E7D32", shape: "circle", short: "FastSyntax v13.3" },
+  alderson_v3: { color: "#673AB7", shape: "triangle", short: "Alderson v3.0.0" },
+  modsec_pl1: { color: "#E65100", shape: "diamond", short: "ModSecurity PL1" },
+  coraza_pl1: { color: "#C62828", shape: "square", short: "Coraza PL1" },
+  modsec_pl2: { color: "#BF360C", shape: "diamond", short: "ModSecurity PL2" },
+  coraza_pl2: { color: "#880E4F", shape: "square", short: "Coraza PL2" },
 };
 
 export const SUBGROUP_LABELS = {
@@ -558,7 +558,7 @@ export const PIPELINE_SCENARIOS = {
     is_attack: true,
     verdict: "403 BLOCKED",
     timing: "Normalized at Stage 1 with [TR39_FOLDED] tag (99/100 in Holdout G)",
-    rawHtml: `POST /api/v1/search HTTP/1.1\nContent-Type: application/json\n\n{"q":"<mark class="hl-trick">＜</mark>script<mark class="hl-trick">＞</mark>alert(1)<mark class="hl-trick">\\u202E</mark>"}  <span style="color:#93a3b8">// fullwidth operators + BiDi control</span>`,
+    rawHtml: `POST /api/v1/search HTTP/1.1\nContent-Type: application/json\n\n{"q":"<mark class="hl-trick">＜</mark>script<mark class="hl-trick">＞</mark>alert(1)<mark class="hl-trick">\\u202E</mark>"}  <span style="color:#607D8B">// fullwidth operators + BiDi control</span>`,
     stopStage: 3,
     earlyExit: null,
     steps: [

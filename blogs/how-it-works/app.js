@@ -88,12 +88,12 @@ function initFigure0() {
   const totalBytes = DATA.meta.total_bytes;
 
   const colors = {
-    header: "#94a3b8",
-    subwords: "#38bdf8",
-    embeddings: "#0ea5e9",
-    tcn: "#10b981",
-    heads: "#8b5cf6",
-    gbdt: "#f59e0b",
+    header: "#607D8B",
+    subwords: "#673AB7",
+    embeddings: "#512DA8",
+    tcn: "#2E7D32",
+    heads: "#673AB7",
+    gbdt: "#FF6F00",
   };
 
   let acc = 0;
@@ -128,13 +128,13 @@ function initFigure0() {
     {
       x0: padL + 1,
       x1: encEndX - 3,
-      color: "#38bdf8",
+      color: "#673AB7",
       label: `Header, BPE & INT8 Encoder: ${DATA.meta.encoder_group_bytes.toLocaleString()} B (${DATA.meta.encoder_group_kb.toFixed(2)} KB)`,
     },
     {
       x0: encEndX + 3,
       x1: totalEndX - 1,
-      color: "#f59e0b",
+      color: "#FF6F00",
       label: `Monotonic 200-Tree GBDT: ${DATA.meta.gbdt_group_bytes.toLocaleString()} B (${DATA.meta.gbdt_group_kb.toFixed(2)} KB)`,
     },
   ];
@@ -174,9 +174,9 @@ function initFigure0() {
     .attr("width", (d) => Math.max(3, x(d.end) - x(d.start) - 1))
     .attr("height", barH)
     .attr("rx", 4)
-    .attr("fill", (d) => colors[d.id] || "#64748b")
+    .attr("fill", (d) => colors[d.id] || "#607D8B")
     .attr("fill-opacity", 0.88)
-    .attr("stroke", "#0c0f14")
+    .attr("stroke", "#FFFFFF")
     .attr("stroke-width", 1);
 
   segG
@@ -184,7 +184,7 @@ function initFigure0() {
     .attr("x", (d) => (x(d.start) + x(d.end)) / 2)
     .attr("y", barY + barH / 2 - 4)
     .attr("text-anchor", "middle")
-    .attr("fill", "#0b0f17")
+    .attr("fill", "#ECEFF1")
     .attr("font-family", "var(--mono)")
     .attr("font-size", 11)
     .attr("font-weight", 700)
@@ -195,7 +195,7 @@ function initFigure0() {
     .attr("x", (d) => (x(d.start) + x(d.end)) / 2)
     .attr("y", barY + barH / 2 + 12)
     .attr("text-anchor", "middle")
-    .attr("fill", "#0b0f17")
+    .attr("fill", "#ECEFF1")
     .attr("font-family", "var(--mono)")
     .attr("font-size", 10)
     .text((d) => (x(d.end) - x(d.start) > 64 ? `${d.kb.toFixed(1)} KB` : ""));
@@ -233,7 +233,7 @@ function initFigure0() {
       .append("text")
       .attr("x", 14)
       .attr("y", 0)
-      .attr("fill", "#b7c5d8")
+      .attr("fill", "#455A64")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 10.5)
       .text(li.text);
@@ -746,7 +746,7 @@ function initFigure3() {
         .attr("x", padL - 12)
         .attr("y", rowYs[r] + 4)
         .attr("text-anchor", "end")
-        .attr("fill", r === 4 ? "#38bdf8" : "#93a3b8")
+        .attr("fill", r === 4 ? "#673AB7" : "#607D8B")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 10.5)
         .attr("font-weight", r === 4 ? 700 : 400)
@@ -754,7 +754,7 @@ function initFigure3() {
     });
 
     // Draw edges layer-by-layer (keep opacity crisp so centered fan reads cleanly!)
-    const edgeColors = ["#38bdf8", "#2dd4bf", "#10b981", "#f59e0b"];
+    const edgeColors = ["#673AB7", "#00796B", "#2E7D32", "#FF6F00"];
     rf.edges.forEach((layerEdges, li) => {
       const yFrom = rowYs[li];
       const yTo = rowYs[li + 1];
@@ -790,20 +790,20 @@ function initFigure3() {
           .attr(
             "fill",
             isTarget
-              ? "#38bdf8"
+              ? "#673AB7"
               : isAnchor
               ? isActive
-                ? "#10b981"
-                : "#ef4444"
+                ? "#2E7D32"
+                : "#C62828"
               : isActive
               ? r === 0
-                ? "#38bdf8"
-                : "#10b981"
-              : "#1e293b"
+                ? "#673AB7"
+                : "#2E7D32"
+              : "#CFD8DC"
           )
           .attr(
             "stroke",
-            isTarget ? "#e0f2fe" : isTop ? "#334155" : isAnchor ? "#0c0f14" : "none"
+            isTarget ? "#4527A0" : isTop ? "#B0BEC5" : isAnchor ? "#FFFFFF" : "none"
           )
           .attr("stroke-width", isTarget ? 2 : isTop ? 1.2 : 1)
           .style("cursor", isTop ? "pointer" : "default");
@@ -829,7 +829,7 @@ function initFigure3() {
         .attr("text-anchor", "middle")
         .attr(
           "fill",
-          isAnchor ? (isVis ? "#10b981" : "#f87171") : isVis ? "#e2e8f0" : "#64748b"
+          isAnchor ? (isVis ? "#2E7D32" : "#D32F2F") : isVis ? "#263238" : "#607D8B"
         )
         .attr("font-family", "var(--mono)")
         .attr("font-size", 10.5)
@@ -843,7 +843,7 @@ function initFigure3() {
       .attr("x", x(leftAnchor) - 4)
       .attr("y", rowYs[0] + 36)
       .attr("text-anchor", "start")
-      .attr("fill", seesLeft ? "#10b981" : "#f87171")
+      .attr("fill", seesLeft ? "#2E7D32" : "#D32F2F")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 9.5)
       .text(seesLeft ? "left quote (seen)" : "left quote (missed)");
@@ -853,7 +853,7 @@ function initFigure3() {
       .attr("x", x(rightAnchor) + 4)
       .attr("y", rowYs[0] + 36)
       .attr("text-anchor", "end")
-      .attr("fill", seesRight ? "#10b981" : "#f87171")
+      .attr("fill", seesRight ? "#2E7D32" : "#D32F2F")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 9.5)
       .text(seesRight ? "right ';sh' (seen)" : "right ';sh' (missed)");
@@ -957,14 +957,14 @@ function initFigure4() {
         .attr("x2", W - mA.r)
         .attr("y1", yA(v))
         .attr("y2", yA(v))
-        .attr("stroke", v === 0 ? "#475569" : "#1e293b")
+        .attr("stroke", v === 0 ? "#78909C" : "#CFD8DC")
         .attr("stroke-width", v === 0 ? 1.2 : 1);
       filmSvg
         .append("text")
         .attr("x", mA.l - 7)
         .attr("y", yA(v) + 3.5)
         .attr("text-anchor", "end")
-        .attr("fill", "#93a3b8")
+        .attr("fill", "#607D8B")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 9.5)
         .text(v.toFixed(0));
@@ -977,7 +977,7 @@ function initFigure4() {
       .attr("x2", W - mA.r)
       .attr("y1", yA(film.blockLogitRef))
       .attr("y2", yA(film.blockLogitRef))
-      .attr("stroke", "#f59e0b")
+      .attr("stroke", "#FF6F00")
       .attr("stroke-dasharray", "4,3")
       .attr("stroke-width", 1.3);
     filmSvg
@@ -985,23 +985,23 @@ function initFigure4() {
       .attr("x", xA("Unbounded Gate") + xA.bandwidth() / 2)
       .attr("y", yA(film.blockLogitRef) - 6)
       .attr("text-anchor", "middle")
-      .attr("fill", "#fbbf24")
+      .attr("fill", "#E65100")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 9)
       .text("ref threshold (+0.94)");
 
     const barsA = [
-      { k: "Raw Span", v: film.baseSignal, color: "#38bdf8", sub: "1.00×" },
+      { k: "Raw Span", v: film.baseSignal, color: "#673AB7", sub: "1.00×" },
       {
         k: "Unbounded Gate",
         v: film.unboundedOut,
-        color: contentType === "injected_exploit" && film.unboundedOut < film.blockLogitRef ? "#ef4444" : "#94a3b8",
+        color: contentType === "injected_exploit" && film.unboundedOut < film.blockLogitRef ? "#C62828" : "#607D8B",
         sub: `${film.unboundedGain.toFixed(2)}×`,
       },
       {
         k: "v13.3 Bounded FiLM",
         v: film.boundedOut,
-        color: "#10b981",
+        color: "#2E7D32",
         sub: `${film.boundedGain.toFixed(2)}×`,
       },
     ];
@@ -1026,7 +1026,7 @@ function initFigure4() {
         .attr("x", bx + bw / 2)
         .attr("y", b.v >= 0 ? top - 5 : bot + 12)
         .attr("text-anchor", "middle")
-        .attr("fill", "#e6edf7")
+        .attr("fill", "#000000")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 10)
         .attr("font-weight", 700)
@@ -1036,7 +1036,7 @@ function initFigure4() {
         .attr("x", bx + bw / 2)
         .attr("y", H - 24)
         .attr("text-anchor", "middle")
-        .attr("fill", "#cbd5e1")
+        .attr("fill", "#37474F")
         .attr("font-family", "var(--sans)")
         .attr("font-size", 9.8)
         .text(b.k);
@@ -1045,7 +1045,7 @@ function initFigure4() {
         .attr("x", bx + bw / 2)
         .attr("y", H - 10)
         .attr("text-anchor", "middle")
-        .attr("fill", "#93a3b8")
+        .attr("fill", "#607D8B")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 9)
         .text(`gain ${b.sub}`);
@@ -1064,14 +1064,14 @@ function initFigure4() {
         .attr("x2", W - mB.r)
         .attr("y1", yB(v))
         .attr("y2", yB(v))
-        .attr("stroke", v === 0 ? "#475569" : "#1e293b")
+        .attr("stroke", v === 0 ? "#78909C" : "#CFD8DC")
         .attr("stroke-width", v === 0 ? 1.2 : 1);
       milSvg
         .append("text")
         .attr("x", mB.l - 6)
         .attr("y", yB(v) + 3.5)
         .attr("text-anchor", "end")
-        .attr("fill", "#93a3b8")
+        .attr("fill", "#607D8B")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 9.5)
         .text(v.toFixed(0));
@@ -1083,7 +1083,7 @@ function initFigure4() {
         .attr("x", xB(kb))
         .attr("y", H - 22)
         .attr("text-anchor", "middle")
-        .attr("fill", "#93a3b8")
+        .attr("fill", "#607D8B")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 9.5)
         .text(`${kb} KB`);
@@ -1093,7 +1093,7 @@ function initFigure4() {
       .attr("x", (mB.l + W - mB.r) / 2)
       .attr("y", H - 6)
       .attr("text-anchor", "middle")
-      .attr("fill", "#93a3b8")
+      .attr("fill", "#607D8B")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 9)
       .text("Field length (up to 8,192-token single-pass horizon)");
@@ -1105,7 +1105,7 @@ function initFigure4() {
       .attr("x2", W - mB.r)
       .attr("y1", yB(mil.blockLogitRef))
       .attr("y2", yB(mil.blockLogitRef))
-      .attr("stroke", "#f59e0b")
+      .attr("stroke", "#FF6F00")
       .attr("stroke-dasharray", "4,3")
       .attr("stroke-width", 1.2);
 
@@ -1125,7 +1125,7 @@ function initFigure4() {
       .append("path")
       .datum(pts)
       .attr("fill", "none")
-      .attr("stroke", "#94a3b8")
+      .attr("stroke", "#607D8B")
       .attr("stroke-width", 1.5)
       .attr("stroke-dasharray", "2,3")
       .attr("d", mkLine((d) => d.avgScore));
@@ -1135,7 +1135,7 @@ function initFigure4() {
       .append("path")
       .datum(pts)
       .attr("fill", "none")
-      .attr("stroke", "#ef4444")
+      .attr("stroke", "#C62828")
       .attr("stroke-width", 1.8)
       .attr("stroke-dasharray", "5,3")
       .attr("d", mkLine((d) => d.naiveBonf));
@@ -1145,7 +1145,7 @@ function initFigure4() {
       .append("path")
       .datum(pts)
       .attr("fill", "none")
-      .attr("stroke", "#10b981")
+      .attr("stroke", "#2E7D32")
       .attr("stroke-width", 2.5)
       .attr("d", mkLine((d) => d.leafLogit));
 
@@ -1156,7 +1156,7 @@ function initFigure4() {
       .attr("x2", xB(haystackKb))
       .attr("y1", mB.t)
       .attr("y2", H - mB.b)
-      .attr("stroke", "#38bdf8")
+      .attr("stroke", "#673AB7")
       .attr("stroke-width", 1.2)
       .attr("stroke-dasharray", "2,2");
 
@@ -1165,8 +1165,8 @@ function initFigure4() {
       .attr("cx", xB(haystackKb))
       .attr("cy", yB(Math.max(-4.4, Math.min(4.9, mil.leafLogit))))
       .attr("r", 4.5)
-      .attr("fill", "#10b981")
-      .attr("stroke", "#0c0f14")
+      .attr("fill", "#2E7D32")
+      .attr("stroke", "#FFFFFF")
       .attr("stroke-width", 1.5);
 
     milSvg
@@ -1174,15 +1174,15 @@ function initFigure4() {
       .attr("cx", xB(haystackKb))
       .attr("cy", yB(Math.max(-4.4, Math.min(4.9, mil.naiveBonf))))
       .attr("r", 4)
-      .attr("fill", "#ef4444")
-      .attr("stroke", "#0c0f14")
+      .attr("fill", "#C62828")
+      .attr("stroke", "#FFFFFF")
       .attr("stroke-width", 1.2);
 
     // Compact top-left legend
     const leg = [
-      { c: "#10b981", lbl: `v13.3 LSE (${mil.leafLogit >= 0 ? "+" : ""}${mil.leafLogit.toFixed(2)})` },
-      { c: "#ef4444", lbl: `Naive Bonf (${mil.naiveBonf >= 0 ? "+" : ""}${mil.naiveBonf.toFixed(2)})` },
-      { c: "#94a3b8", lbl: `Avg (${mil.avgScore >= 0 ? "+" : ""}${mil.avgScore.toFixed(2)})` },
+      { c: "#2E7D32", lbl: `v13.3 LSE (${mil.leafLogit >= 0 ? "+" : ""}${mil.leafLogit.toFixed(2)})` },
+      { c: "#C62828", lbl: `Naive Bonf (${mil.naiveBonf >= 0 ? "+" : ""}${mil.naiveBonf.toFixed(2)})` },
+      { c: "#607D8B", lbl: `Avg (${mil.avgScore >= 0 ? "+" : ""}${mil.avgScore.toFixed(2)})` },
     ];
     let lx = mB.l;
     for (const item of leg) {
@@ -1191,7 +1191,7 @@ function initFigure4() {
         .append("text")
         .attr("x", lx + 11)
         .attr("y", 13.5)
-        .attr("fill", "#cbd5e1")
+        .attr("fill", "#37474F")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 8.8)
         .text(item.lbl);
@@ -1337,21 +1337,21 @@ function initFigure5() {
         .attr("x2", W - m.r)
         .attr("y1", y(v))
         .attr("y2", y(v))
-        .attr("stroke", v === 0 ? "#475569" : "#1e293b")
+        .attr("stroke", v === 0 ? "#78909C" : "#CFD8DC")
         .attr("stroke-width", v === 0 ? 1.2 : 1);
       svg
         .append("text")
         .attr("x", m.l - 7)
         .attr("y", y(v) + 3.5)
         .attr("text-anchor", "end")
-        .attr("fill", "#93a3b8")
+        .attr("fill", "#607D8B")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 9.5)
         .text(v.toFixed(1));
     });
 
     // Quantized reconstructed bars (highlight non-trivial crushed-to-zero weights in red!)
-    const barColor = mode === "per_channel" ? "#10b981" : "#f59e0b";
+    const barColor = mode === "per_channel" ? "#2E7D32" : "#FF6F00";
     svg
       .selectAll("rect.qbar")
       .data(res.items)
@@ -1362,7 +1362,7 @@ function initFigure5() {
       .attr("width", x.bandwidth())
       .attr("height", (d) => Math.max(1.5, Math.abs(y(d.wHat) - y0)))
       .attr("rx", 2)
-      .attr("fill", (d) => (d.q === 0 && Math.abs(d.w) > 0.005 ? "#ef4444" : barColor))
+      .attr("fill", (d) => (d.q === 0 && Math.abs(d.w) > 0.005 ? "#C62828" : barColor))
       .attr("fill-opacity", (d) => (d.q === 0 && Math.abs(d.w) > 0.005 ? 0.95 : 0.72))
       .style("cursor", "crosshair")
       .on("mouseenter", (evt, d) => {
@@ -1387,7 +1387,7 @@ function initFigure5() {
       .attr("x2", (d) => x(String(d.idx)) + x.bandwidth() / 2)
       .attr("y1", (d) => y(d.w))
       .attr("y2", (d) => y(d.wHat))
-      .attr("stroke", "#ef4444")
+      .attr("stroke", "#C62828")
       .attr("stroke-width", 2);
 
     // True FP32 dots
@@ -1398,8 +1398,8 @@ function initFigure5() {
       .attr("cx", (d) => x(String(d.idx)) + x.bandwidth() / 2)
       .attr("cy", (d) => y(d.w))
       .attr("r", 2.7)
-      .attr("fill", "#f8fafc")
-      .attr("stroke", "#0c0f14")
+      .attr("fill", "#263238")
+      .attr("stroke", "#FFFFFF")
       .attr("stroke-width", 0.8)
       .style("pointer-events", "none");
 
@@ -1412,7 +1412,7 @@ function initFigure5() {
           .attr("x", x(String(d.idx)) + x.bandwidth() / 2)
           .attr("y", H - 16)
           .attr("text-anchor", "middle")
-          .attr("fill", "#93a3b8")
+          .attr("fill", "#607D8B")
           .attr("font-family", "var(--mono)")
           .attr("font-size", 9.5)
           .text(`w[${d.idx}]`);
@@ -1423,7 +1423,7 @@ function initFigure5() {
       .attr("x", W - m.r)
       .attr("y", 14)
       .attr("text-anchor", "end")
-      .attr("fill", "#93a3b8")
+      .attr("fill", "#607D8B")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 9.5)
       .text(
@@ -1490,7 +1490,7 @@ function initFigure6() {
   const colorScale = d3
     .scaleLinear()
     .domain([0.0, 0.396, 0.72, 1.0])
-    .range(["#0f2b27", "#10b981", "#f59e0b", "#ef4444"]);
+    .range(["#E8F5E9", "#2E7D32", "#FF6F00", "#C62828"]);
 
   function renderTopSplits() {
     const splits = DATA.gbdt.top_splits.slice(0, 10);
@@ -1518,7 +1518,7 @@ function initFigure6() {
       .append("text")
       .attr("x", sm.l)
       .attr("y", 15)
-      .attr("fill", "#e2e8f0")
+      .attr("fill", "#263238")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 11)
       .attr("font-weight", 700)
@@ -1530,14 +1530,14 @@ function initFigure6() {
       const yPos = sy(d.label);
       const isBen = d.mono < 0;
       const isRule = d.feat >= 34;
-      const col = isBen ? "#38bdf8" : isRule ? "#f59e0b" : "#10b981";
+      const col = isBen ? "#673AB7" : isRule ? "#FF6F00" : "#2E7D32";
 
       ssvg
         .append("text")
         .attr("x", sm.l - 10)
         .attr("y", yPos + sy.bandwidth() / 2 + 3.5)
         .attr("text-anchor", "end")
-        .attr("fill", "#cbd5e1")
+        .attr("fill", "#37474F")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 10)
         .text(d.label);
@@ -1556,7 +1556,7 @@ function initFigure6() {
         .append("text")
         .attr("x", sx(d.splits) + 7)
         .attr("y", yPos + sy.bandwidth() / 2 + 3.5)
-        .attr("fill", "#e2e8f0")
+        .attr("fill", "#263238")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 10)
         .attr("font-weight", 600)
@@ -1600,7 +1600,7 @@ function initFigure6() {
         .attr("x", xScale(v))
         .attr("y", H - 24)
         .attr("text-anchor", "middle")
-        .attr("fill", "#93a3b8")
+        .attr("fill", "#607D8B")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 9.5)
         .text(v.toFixed(0));
@@ -1611,7 +1611,7 @@ function initFigure6() {
         .attr("x", m.l - 7)
         .attr("y", yScale(v) + 3.5)
         .attr("text-anchor", "end")
-        .attr("fill", "#93a3b8")
+        .attr("fill", "#607D8B")
         .attr("font-family", "var(--mono)")
         .attr("font-size", 9.5)
         .text(v.toFixed(1));
@@ -1622,7 +1622,7 @@ function initFigure6() {
       .attr("x", (m.l + W - m.r) / 2)
       .attr("y", H - 8)
       .attr("text-anchor", "middle")
-      .attr("fill", "#cbd5e1")
+      .attr("fill", "#37474F")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 9.5)
       .text("Neural Meso / Leaf Attack Logit (+1)");
@@ -1631,7 +1631,7 @@ function initFigure6() {
       .append("text")
       .attr("transform", `translate(13, ${(m.t + H - m.b) / 2}) rotate(-90)`)
       .attr("text-anchor", "middle")
-      .attr("fill", "#cbd5e1")
+      .attr("fill", "#37474F")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 9.5)
       .text("Benign Genre Prob (-1)");
@@ -1639,9 +1639,9 @@ function initFigure6() {
     // Probe crosshair
     const px = xScale(probe.atkLogit);
     const py = yScale(probe.genreProb);
-    svg.append("line").attr("x1", px).attr("x2", px).attr("y1", m.t).attr("y2", H - m.b).attr("stroke", "#ffffff").attr("stroke-opacity", 0.55).attr("stroke-dasharray", "2,2").style("pointer-events", "none");
-    svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", py).attr("y2", py).attr("stroke", "#ffffff").attr("stroke-opacity", 0.55).attr("stroke-dasharray", "2,2").style("pointer-events", "none");
-    svg.append("circle").attr("cx", px).attr("cy", py).attr("r", 5.5).attr("fill", "#ffffff").attr("stroke", "#0c0f14").attr("stroke-width", 2).style("pointer-events", "none");
+    svg.append("line").attr("x1", px).attr("x2", px).attr("y1", m.t).attr("y2", H - m.b).attr("stroke", "#FFFFFF").attr("stroke-opacity", 0.55).attr("stroke-dasharray", "2,2").style("pointer-events", "none");
+    svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", py).attr("y2", py).attr("stroke", "#FFFFFF").attr("stroke-opacity", 0.55).attr("stroke-dasharray", "2,2").style("pointer-events", "none");
+    svg.append("circle").attr("cx", px).attr("cy", py).attr("r", 5.5).attr("fill", "#FFFFFF").attr("stroke", "#FFFFFF").attr("stroke-width", 2).style("pointer-events", "none");
 
     // Panel A's OWN decoupled illustrative surface readout
     const surf = evaluateIllustrative2DSurface(probe.atkLogit, probe.genreProb, crsScore, monotonic);
@@ -1759,7 +1759,7 @@ function initFigure7() {
       .attr("y", m.t)
       .attr("width", x(0.9) - x(0.3))
       .attr("height", H - m.b - m.t)
-      .attr("fill", "#f59e0b")
+      .attr("fill", "#FF6F00")
       .attr("fill-opacity", 0.06);
 
     svg
@@ -1767,31 +1767,31 @@ function initFigure7() {
       .attr("x", x(0.6))
       .attr("y", m.t + 13)
       .attr("text-anchor", "middle")
-      .attr("fill", "#fbbf24")
+      .attr("fill", "#E65100")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 8.8)
       .text("Low-n middle bins (n = 24..55)");
 
     [0, 0.25, 0.5, 0.75, 1.0].forEach((v) => {
-      svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y(v)).attr("y2", y(v)).attr("stroke", "#1e293b");
-      svg.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", m.t).attr("y2", H - m.b).attr("stroke", "#1e293b");
-      svg.append("text").attr("x", m.l - 7).attr("y", y(v) + 3.5).attr("text-anchor", "end").attr("fill", "#93a3b8").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
-      svg.append("text").attr("x", x(v)).attr("y", H - 24).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
+      svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y(v)).attr("y2", y(v)).attr("stroke", "#CFD8DC");
+      svg.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", m.t).attr("y2", H - m.b).attr("stroke", "#CFD8DC");
+      svg.append("text").attr("x", m.l - 7).attr("y", y(v) + 3.5).attr("text-anchor", "end").attr("fill", "#607D8B").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
+      svg.append("text").attr("x", x(v)).attr("y", H - 24).attr("text-anchor", "middle").attr("fill", "#607D8B").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
     });
 
-    svg.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - 7).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Predicted attack probability");
-    svg.append("text").attr("transform", `translate(13, ${(m.t + H - m.b) / 2}) rotate(-90)`).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Observed attack rate");
+    svg.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - 7).attr("text-anchor", "middle").attr("fill", "#37474F").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Predicted attack probability");
+    svg.append("text").attr("transform", `translate(13, ${(m.t + H - m.b) / 2}) rotate(-90)`).attr("text-anchor", "middle").attr("fill", "#37474F").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Observed attack rate");
 
     // Perfect diagonal
-    svg.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(1)).attr("y2", y(1)).attr("stroke", "#64748b").attr("stroke-dasharray", "4,3").attr("stroke-width", 1.3);
+    svg.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(1)).attr("y2", y(1)).attr("stroke", "#607D8B").attr("stroke-dasharray", "4,3").attr("stroke-width", 1.3);
 
     const rawBins = cal.bins_raw.filter((b) => b.n > 0 && b.emp_rate !== null);
     const plattBins = cal.bins_platt.filter((b) => b.n > 0 && b.emp_rate !== null);
     const rScale = d3.scaleSqrt().domain([1, 1400]).range([3.2, 10.5]);
 
     const mkLine = d3.line().x((d) => x(d.mean_pred)).y((d) => y(d.emp_rate));
-    svg.append("path").datum(rawBins).attr("fill", "none").attr("stroke", "#f59e0b").attr("stroke-width", 1.7).attr("stroke-dasharray", "3,3").attr("d", mkLine);
-    svg.append("path").datum(plattBins).attr("fill", "none").attr("stroke", "#10b981").attr("stroke-width", 2.3).attr("d", mkLine);
+    svg.append("path").datum(rawBins).attr("fill", "none").attr("stroke", "#FF6F00").attr("stroke-width", 1.7).attr("stroke-dasharray", "3,3").attr("d", mkLine);
+    svg.append("path").datum(plattBins).attr("fill", "none").attr("stroke", "#2E7D32").attr("stroke-width", 2.3).attr("d", mkLine);
 
     svg
       .selectAll("circle.raw-bin")
@@ -1800,9 +1800,9 @@ function initFigure7() {
       .attr("cx", (d) => x(d.mean_pred))
       .attr("cy", (d) => y(d.emp_rate))
       .attr("r", (d) => rScale(d.n))
-      .attr("fill", "#f59e0b")
+      .attr("fill", "#FF6F00")
       .attr("fill-opacity", 0.45)
-      .attr("stroke", "#f59e0b")
+      .attr("stroke", "#FF6F00")
       .attr("stroke-width", 1)
       .on("mouseenter", (evt, d) => {
         showTip(
@@ -1824,9 +1824,9 @@ function initFigure7() {
       .attr("cx", (d) => x(d.mean_pred))
       .attr("cy", (d) => y(d.emp_rate))
       .attr("r", (d) => rScale(d.n))
-      .attr("fill", "#10b981")
+      .attr("fill", "#2E7D32")
       .attr("fill-opacity", 0.72)
-      .attr("stroke", "#0c0f14")
+      .attr("stroke", "#FFFFFF")
       .attr("stroke-width", 1.2)
       .on("mouseenter", (evt, d) => {
         showTip(
@@ -1842,10 +1842,10 @@ function initFigure7() {
       .on("mouseleave", hideTip);
 
     // Legend top-left
-    svg.append("circle").attr("cx", m.l + 8).attr("cy", 11).attr("r", 4).attr("fill", "#10b981");
-    svg.append("text").attr("x", m.l + 16).attr("y", 14.5).attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9).text(`Platt ECE=${cal.platt_ece_15.toFixed(4)}`);
-    svg.append("circle").attr("cx", m.l + 132).attr("cy", 11).attr("r", 4).attr("fill", "#f59e0b");
-    svg.append("text").attr("x", m.l + 140).attr("y", 14.5).attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9).text(`Raw ECE=${cal.raw_ece_15.toFixed(4)}`);
+    svg.append("circle").attr("cx", m.l + 8).attr("cy", 11).attr("r", 4).attr("fill", "#2E7D32");
+    svg.append("text").attr("x", m.l + 16).attr("y", 14.5).attr("fill", "#37474F").attr("font-family", "var(--mono)").attr("font-size", 9).text(`Platt ECE=${cal.platt_ece_15.toFixed(4)}`);
+    svg.append("circle").attr("cx", m.l + 132).attr("cy", 11).attr("r", 4).attr("fill", "#FF6F00");
+    svg.append("text").attr("x", m.l + 140).attr("y", 14.5).attr("fill", "#37474F").attr("font-family", "var(--mono)").attr("font-size", 9).text(`Raw ECE=${cal.raw_ece_15.toFixed(4)}`);
   }
 
   function nearestPoint(t) {
@@ -1945,29 +1945,29 @@ function initFigure7() {
       .attr("y", rocM.t)
       .attr("width", Math.max(2, x(floorFpr) - x(0)))
       .attr("height", rocH - rocM.b - rocM.t)
-      .attr("fill", "#ef4444")
+      .attr("fill", "#C62828")
       .attr("fill-opacity", 0.18);
 
     rocSvg
       .append("text")
       .attr("x", x(floorFpr) + 4)
       .attr("y", rocM.t + 12)
-      .attr("fill", "#fca5a5")
+      .attr("fill", "#B71C1C")
       .attr("font-family", "var(--mono)")
       .attr("font-size", 8.8)
       .text(`${cal.det_fpr_floor_pct}% det floor`);
 
     [0.75, 0.80, 0.85, 0.90, 0.95, 1.0].forEach((v) => {
-      rocSvg.append("line").attr("x1", rocM.l).attr("x2", rocW - rocM.r).attr("y1", y(v)).attr("y2", y(v)).attr("stroke", "#1e293b");
-      rocSvg.append("text").attr("x", rocM.l - 7).attr("y", y(v) + 3.5).attr("text-anchor", "end").attr("fill", "#93a3b8").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
+      rocSvg.append("line").attr("x1", rocM.l).attr("x2", rocW - rocM.r).attr("y1", y(v)).attr("y2", y(v)).attr("stroke", "#CFD8DC");
+      rocSvg.append("text").attr("x", rocM.l - 7).attr("y", y(v) + 3.5).attr("text-anchor", "end").attr("fill", "#607D8B").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
     });
     xTicks.forEach((v) => {
-      rocSvg.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", rocM.t).attr("y2", rocH - rocM.b).attr("stroke", "#1e293b");
-      rocSvg.append("text").attr("x", x(v)).attr("y", rocH - 24).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
+      rocSvg.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", rocM.t).attr("y2", rocH - rocM.b).attr("stroke", "#CFD8DC");
+      rocSvg.append("text").attr("x", x(v)).attr("y", rocH - 24).attr("text-anchor", "middle").attr("fill", "#607D8B").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
     });
 
-    rocSvg.append("text").attr("x", (rocM.l + rocW - rocM.r) / 2).attr("y", rocH - 7).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Measured Suite E FPR");
-    rocSvg.append("text").attr("transform", `translate(13, ${(rocM.t + rocH - rocM.b) / 2}) rotate(-90)`).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Measured Suite E Recall (TPR)");
+    rocSvg.append("text").attr("x", (rocM.l + rocW - rocM.r) / 2).attr("y", rocH - 7).attr("text-anchor", "middle").attr("fill", "#37474F").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Measured Suite E FPR");
+    rocSvg.append("text").attr("transform", `translate(13, ${(rocM.t + rocH - rocM.b) / 2}) rotate(-90)`).attr("text-anchor", "middle").attr("fill", "#37474F").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Measured Suite E Recall (TPR)");
 
     const line = d3.line().x((d) => x(d.fpr)).y((d) => y(Math.max(0.75, d.tpr)));
     rocSvg
@@ -1975,7 +1975,7 @@ function initFigure7() {
       .datum(curve)
       .attr("clip-path", "url(#fig7-roc-clip)")
       .attr("fill", "none")
-      .attr("stroke", "#38bdf8")
+      .attr("stroke", "#673AB7")
       .attr("stroke-width", 2.3)
       .attr("d", line);
 
@@ -1983,18 +1983,18 @@ function initFigure7() {
     const ptWatch = nearestPoint(DATA.meta.watch_th);
     const ptBlock = nearestPoint(DATA.meta.block_th);
 
-    rocSvg.append("circle").attr("cx", x(ptWatch.fpr)).attr("cy", y(ptWatch.tpr)).attr("r", 4).attr("fill", "#f59e0b").attr("stroke", "#0c0f14").attr("stroke-width", 1.2);
-    rocSvg.append("text").attr("x", x(ptWatch.fpr) + 9).attr("y", y(ptWatch.tpr) + 13).attr("fill", "#fbbf24").attr("font-family", "var(--mono)").attr("font-size", 8.8).text("watch 0.396");
+    rocSvg.append("circle").attr("cx", x(ptWatch.fpr)).attr("cy", y(ptWatch.tpr)).attr("r", 4).attr("fill", "#FF6F00").attr("stroke", "#FFFFFF").attr("stroke-width", 1.2);
+    rocSvg.append("text").attr("x", x(ptWatch.fpr) + 9).attr("y", y(ptWatch.tpr) + 13).attr("fill", "#E65100").attr("font-family", "var(--mono)").attr("font-size", 8.8).text("watch 0.396");
 
-    rocSvg.append("circle").attr("cx", x(ptBlock.fpr)).attr("cy", y(ptBlock.tpr)).attr("r", 4.5).attr("fill", "#10b981").attr("stroke", "#0c0f14").attr("stroke-width", 1.2);
-    rocSvg.append("text").attr("x", x(ptBlock.fpr) + 11).attr("y", y(ptBlock.tpr) + 14).attr("fill", "#6ee7b7").attr("font-family", "var(--mono)").attr("font-size", 8.8).text("block 0.720");
+    rocSvg.append("circle").attr("cx", x(ptBlock.fpr)).attr("cy", y(ptBlock.tpr)).attr("r", 4.5).attr("fill", "#2E7D32").attr("stroke", "#FFFFFF").attr("stroke-width", 1.2);
+    rocSvg.append("text").attr("x", x(ptBlock.fpr) + 11).attr("y", y(ptBlock.tpr) + 14).attr("fill", "#1B5E20").attr("font-family", "var(--mono)").attr("font-size", 8.8).text("block 0.720");
 
     // Active slider cursor (clamp cleanly with indicator if zoomed past 25% FPR)
     if (pt.fpr <= maxFpr) {
-      rocSvg.append("circle").attr("cx", x(pt.fpr)).attr("cy", y(Math.max(0.75, pt.tpr))).attr("r", 6.2).attr("fill", "none").attr("stroke", "#ffffff").attr("stroke-width", 2);
+      rocSvg.append("circle").attr("cx", x(pt.fpr)).attr("cy", y(Math.max(0.75, pt.tpr))).attr("r", 6.2).attr("fill", "none").attr("stroke", "#FFFFFF").attr("stroke-width", 2);
     } else {
-      rocSvg.append("circle").attr("cx", rocW - rocM.r - 4).attr("cy", y(Math.max(0.75, pt.tpr))).attr("r", 5.5).attr("fill", "none").attr("stroke", "#ffffff").attr("stroke-dasharray", "2,2").attr("stroke-width", 1.8);
-      rocSvg.append("text").attr("x", rocW - rocM.r - 12).attr("y", y(Math.max(0.75, pt.tpr)) + 16).attr("text-anchor", "end").attr("fill", "#e2e8f0").attr("font-family", "var(--mono)").attr("font-size", 8.5).text(`-> ${(pt.fpr * 100).toFixed(1)}% FPR`);
+      rocSvg.append("circle").attr("cx", rocW - rocM.r - 4).attr("cy", y(Math.max(0.75, pt.tpr))).attr("r", 5.5).attr("fill", "none").attr("stroke", "#FFFFFF").attr("stroke-dasharray", "2,2").attr("stroke-width", 1.8);
+      rocSvg.append("text").attr("x", rocW - rocM.r - 12).attr("y", y(Math.max(0.75, pt.tpr)) + 16).attr("text-anchor", "end").attr("fill", "#263238").attr("font-family", "var(--mono)").attr("font-size", 8.5).text(`-> ${(pt.fpr * 100).toFixed(1)}% FPR`);
     }
   }
 

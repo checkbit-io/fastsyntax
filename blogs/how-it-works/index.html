@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Inside a 122 KB neural firewall: the math behind FastSyntax</title>
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body>
   <nav class="topbar">
@@ -108,10 +108,10 @@ Case-transition rate:     transitions(aZ / Za, excluding TitleCase initial) / al
         <div class="verdict-banner" id="fig1-stage1-banner"></div>
         <div class="tok-strip" id="fig1-stage1-strip"></div>
         <div class="pill-legend">
-          <span><i class="lg-dot" style="background:#38bdf8"></i>Silent typographic fold</span>
-          <span><i class="lg-dot" style="background:#8b5cf6"></i>Out-of-band marker (ID 259..263)</span>
-          <span><i class="lg-dot" style="background:#64748b"></i>Raw untouched UTF-8 bytes</span>
-          <span><i class="lg-dot" style="background:#334155"></i>Lowercased ASCII run</span>
+          <span><i class="lg-dot" style="background:#0288D1"></i>Silent typographic fold</span>
+          <span><i class="lg-dot" style="background:#673AB7"></i>Out-of-band marker (ID 259..263)</span>
+          <span><i class="lg-dot" style="background:#607D8B"></i>Raw untouched UTF-8 bytes</span>
+          <span><i class="lg-dot" style="background:#37474F"></i>Lowercased ASCII run</span>
         </div>
       </div>
 
@@ -159,10 +159,10 @@ Disk cost:  E_tok (26,624 B) + W_proj (1,344 B) + E_chan (200 B) = 28,168 B (27.
         <div class="metric-grid" id="fig2-tok-stats"></div>
         <div class="tok-strip" id="fig2-tok-strip"></div>
         <div class="pill-legend">
-          <span><i class="lg-dot" style="background:#f59e0b"></i>Pinned security primitive (264..359)</span>
-          <span><i class="lg-dot" style="background:#10b981"></i>Stratified BPE merge (360..1023)</span>
-          <span><i class="lg-dot" style="background:#8b5cf6"></i>Stage-1 OOB marker (259..263)</span>
-          <span><i class="lg-dot" style="background:#475569"></i>Raw byte fallback (0..255)</span>
+          <span><i class="lg-dot" style="background:#FF6F00"></i>Pinned security primitive (264..359)</span>
+          <span><i class="lg-dot" style="background:#2E7D32"></i>Stratified BPE merge (360..1023)</span>
+          <span><i class="lg-dot" style="background:#673AB7"></i>Stage-1 OOB marker (259..263)</span>
+          <span><i class="lg-dot" style="background:#78909C"></i>Raw byte fallback (0..255)</span>
         </div>
         <details class="eng-note">
           <summary>Why greedy longest-match stays within ±0.02 bytes/token of iterative BPE</summary>
@@ -604,7 +604,7 @@ Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
   </main>
 
   <script src="vendor/d3.v7.min.js"></script>
-  <script src="model_data.global.js?v=9"></script>
-  <script type="module" src="app.js?v=9"></script>
+  <script src="model_data.global.js?v=11"></script>
+  <script type="module" src="app.js?v=11"></script>
 </body>
 </html>

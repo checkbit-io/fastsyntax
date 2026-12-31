@@ -50,7 +50,7 @@ function symbolPath(shape, size = 72) {
 }
 function inlineSymbolSvg(key, size = 48) {
   const st = sim.ENGINE_STYLE[key];
-  return `<svg class="eng-icon" width="14" height="14" viewBox="-9 -9 18 18"><path d="${symbolPath(st.shape, size)}" fill="${st.color}" stroke="#0c0f14" stroke-width="1.2"/></svg>`;
+  return `<svg class="eng-icon" width="14" height="14" viewBox="-9 -9 18 18"><path d="${symbolPath(st.shape, size)}" fill="${st.color}" stroke="#FFFFFF" stroke-width="1.2"/></svg>`;
 }
 
 // =============================================================================
@@ -181,8 +181,8 @@ function renderFig1Waffle(stage, pts) {
       ? atkRects
       : atkRects.transition(T(360)).delay((i) => (REDUCED_MOTION() ? 0 : i * 2.5));
     atkTarget
-      .attr("fill", (i) => (i < d.caughtOf100 ? "#10b981" : "rgba(239,68,68,0.18)"))
-      .attr("stroke", (i) => (i < d.caughtOf100 ? "#059669" : "rgba(239,68,68,0.55)"))
+      .attr("fill", (i) => (i < d.caughtOf100 ? "#2E7D32" : "rgba(198,40,40,0.11)"))
+      .attr("stroke", (i) => (i < d.caughtOf100 ? "#1B5E20" : "rgba(198,40,40,0.5)"))
       .attr("stroke-width", 0.7);
 
     card
@@ -200,8 +200,8 @@ function renderFig1Waffle(stage, pts) {
         .attr("y1", "0%")
         .attr("x2", "100%")
         .attr("y2", "100%");
-      lg.append("stop").attr("offset", "48%").attr("stop-color", "#ef4444");
-      lg.append("stop").attr("offset", "52%").attr("stop-color", "#1e293b");
+      lg.append("stop").attr("offset", "48%").attr("stop-color", "#C62828");
+      lg.append("stop").attr("offset", "52%").attr("stop-color", "#E0E6EA");
     }
 
     const benRects = benSvg
@@ -219,12 +219,12 @@ function renderFig1Waffle(stage, pts) {
     benTarget
       .attr("fill", (i) => {
         if (d.hasSubOneFp && i === 0) return `url(#${gradId})`;
-        if (!d.hasSubOneFp && i < d.fpOf100) return "#ef4444";
-        return "#1e293b";
+        if (!d.hasSubOneFp && i < d.fpOf100) return "#C62828";
+        return "#E0E6EA";
       })
       .attr("stroke", (i) => {
-        if ((d.hasSubOneFp && i === 0) || (!d.hasSubOneFp && i < d.fpOf100)) return "#f87171";
-        return "#334155";
+        if ((d.hasSubOneFp && i === 0) || (!d.hasSubOneFp && i < d.fpOf100)) return "#D32F2F";
+        return "#B0BEC5";
       })
       .attr("stroke-width", 0.7);
 
@@ -286,7 +286,7 @@ function renderFig1Quadrant(stage, pts) {
     .attr("x2", W - padR)
     .attr("y1", (d) => y(d))
     .attr("y2", (d) => y(d))
-    .attr("stroke", "#222c3d")
+    .attr("stroke", "#CFD8DC")
     .attr("stroke-dasharray", "3,3");
 
   const xStep = mob && maxFp > 24 ? 12 : 6;
@@ -302,7 +302,7 @@ function renderFig1Quadrant(stage, pts) {
     .attr("x2", (d) => x(d))
     .attr("y1", padT)
     .attr("y2", H - padB)
-    .attr("stroke", "#222c3d")
+    .attr("stroke", "#CFD8DC")
     .attr("stroke-dasharray", "3,3");
 
   const zones = svg.select(".q-zones");
@@ -316,15 +316,15 @@ function renderFig1Quadrant(stage, pts) {
     .attr("width", x(0) - zx)
     .attr("height", y(65) - zy)
     .attr("rx", 6)
-    .attr("fill", "rgba(16,185,129,0.08)")
-    .attr("stroke", "rgba(16,185,129,0.38)")
+    .attr("fill", "rgba(46,125,50,0.07)")
+    .attr("stroke", "rgba(46,125,50,0.38)")
     .attr("stroke-dasharray", "4,4");
   zones
     .append("text")
     .attr("x", x(0) - 8)
     .attr("y", zy + 16)
     .attr("text-anchor", "end")
-    .attr("fill", "#10b981")
+    .attr("fill", "#2E7D32")
     .attr("font-size", mob ? 9.5 : 10.5)
     .attr("font-weight", 700)
     .attr("font-family", "monospace")
@@ -335,14 +335,14 @@ function renderFig1Quadrant(stage, pts) {
       .attr("x", x(0) - 8)
       .attr("y", zy + 30)
       .attr("text-anchor", "end")
-      .attr("fill", "#6ee7b7")
+      .attr("fill", "#1B5E20")
       .attr("font-size", 9.8)
       .text("Catches most attacks & rarely blocks normal users");
     zones
       .append("text")
       .attr("x", padL + 8)
       .attr("y", y(96))
-      .attr("fill", "#64748b")
+      .attr("fill", "#607D8B")
       .attr("font-size", 10)
       .text("Too trigger-happy (blocks normal users)");
     zones
@@ -350,7 +350,7 @@ function renderFig1Quadrant(stage, pts) {
       .attr("x", x(0.4))
       .attr("y", y(6))
       .attr("text-anchor", "end")
-      .attr("fill", "#64748b")
+      .attr("fill", "#607D8B")
       .attr("font-size", 10)
       .text("Too lenient (misses most attacks)");
   }
@@ -364,7 +364,7 @@ function renderFig1Quadrant(stage, pts) {
     .attr("x", padL - 9)
     .attr("y", (d) => y(d) + 4)
     .attr("text-anchor", "end")
-    .attr("fill", "#93a3b8")
+    .attr("fill", "#607D8B")
     .attr("font-size", 11)
     .attr("font-family", "monospace")
     .text((d) => `${d}%`);
@@ -376,7 +376,7 @@ function renderFig1Quadrant(stage, pts) {
     .attr("x", (d) => x(d))
     .attr("y", H - padB + 18)
     .attr("text-anchor", "middle")
-    .attr("fill", "#93a3b8")
+    .attr("fill", "#607D8B")
     .attr("font-size", 11)
     .attr("font-family", "monospace")
     .text((d) => `${d}%`);
@@ -386,7 +386,7 @@ function renderFig1Quadrant(stage, pts) {
     .attr("x", padL + (W - padL - padR) / 2)
     .attr("y", H - 14)
     .attr("text-anchor", "middle")
-    .attr("fill", "#cbd5e1")
+    .attr("fill", "#37474F")
     .attr("font-size", mob ? 10.5 : 12)
     .text("False Alarms on Normal Traffic (right = fewer mistakes) →");
 
@@ -395,7 +395,7 @@ function renderFig1Quadrant(stage, pts) {
     .attr("x", 16)
     .attr("y", padT + (H - padT - padB) / 2)
     .attr("text-anchor", "middle")
-    .attr("fill", "#cbd5e1")
+    .attr("fill", "#37474F")
     .attr("font-size", mob ? 10.5 : 12)
     .attr("transform", `rotate(-90 16 ${padT + (H - padT - padB) / 2})`)
     .text("Attacks Caught (%) →");
@@ -413,14 +413,14 @@ function renderFig1Quadrant(stage, pts) {
         .attr("cy", ly - rr)
         .attr("r", rr)
         .attr("fill", "none")
-        .attr("stroke", "#475569")
+        .attr("stroke", "#78909C")
         .attr("stroke-dasharray", "2,2");
     });
     leg
       .append("text")
       .attr("x", lx + 32)
       .attr("y", ly - 10)
-      .attr("fill", "#93a3b8")
+      .attr("fill", "#607D8B")
       .attr("font-size", 10)
       .attr("font-family", "monospace")
       .text("Circle area = Loaded RAM (57 / 92 / 346 / 432 MiB)");
@@ -472,8 +472,8 @@ function renderFig1Quadrant(stage, pts) {
         .attr("transform", (d) => `translate(${x(d.fpRatePct)},${y(d.recallPct)})`);
       g.append("circle").attr("class", "q-halo");
       g.append("path").attr("class", "q-sym");
-      g.append("text").attr("class", "q-name").attr("font-weight", 700).attr("fill", "#e6edf7");
-      g.append("text").attr("class", "q-sub").attr("fill", "#93a3b8").attr("font-family", "monospace");
+      g.append("text").attr("class", "q-name").attr("font-weight", 700).attr("fill", "#000000");
+      g.append("text").attr("class", "q-sub").attr("fill", "#607D8B").attr("font-family", "monospace");
       return g;
     });
 
@@ -508,7 +508,7 @@ function renderFig1Quadrant(stage, pts) {
     .select("path.q-sym")
     .attr("d", (d) => symbolPath(d.shape, 44))
     .attr("fill", (d) => d.color)
-    .attr("stroke", "#0c0f14")
+    .attr("stroke", "#FFFFFF")
     .attr("stroke-width", 1.1);
 
   nodes
@@ -560,7 +560,7 @@ function renderFig2() {
     .attr("aria-pressed", (k) => (fig2Wire === k ? "true" : "false"))
     .html((k) => {
       const info = sim.WIRE_PAYLOAD_TEXT[k];
-      const dotCol = info.is_attack ? "#ef4444" : "#38bdf8";
+      const dotCol = info.is_attack ? "#C62828" : "#673AB7";
       return `<span class="btn-dot" style="background:${dotCol}"></span>${info.title}`;
     })
     .on("click", (_, k) => {
@@ -654,40 +654,40 @@ function renderFig3() {
       .attr("height", 8)
       .attr("patternUnits", "userSpaceOnUse")
       .attr("patternTransform", "rotate(45)");
-    pat.append("rect").attr("width", 8).attr("height", 8).attr("fill", "#1a2232");
-    pat.append("line").attr("x1", 0).attr("y1", 0).attr("x2", 0).attr("y2", 8).attr("stroke", "#273349").attr("stroke-width", 2);
+    pat.append("rect").attr("width", 8).attr("height", 8).attr("fill", "#ECEFF1");
+    pat.append("line").attr("x1", 0).attr("y1", 0).attr("x2", 0).attr("y2", 8).attr("stroke", "#CFD8DC").attr("stroke-width", 2);
 
     // Row 1: Incoming HTTP leaf with draggable block
-    svg.append("text").attr("class", "f3-row1-title").attr("x", padL).attr("y", 16).attr("fill", "#cbd5e1").attr("font-size", mob ? 9.8 : 11).attr("font-weight", 700);
-    svg.append("rect").attr("class", "f3-filler-bar").attr("x", x(0)).attr("y", 26).attr("height", 32).attr("rx", 5).attr("fill", "url(#fig3-decoy-hatch)").attr("stroke", "#334155");
-    svg.append("text").attr("class", "f3-filler-lbl").attr("y", 46).attr("text-anchor", "middle").attr("fill", "#94a3b8").attr("font-size", mob ? 8.8 : 10).attr("font-family", "monospace");
+    svg.append("text").attr("class", "f3-row1-title").attr("x", padL).attr("y", 16).attr("fill", "#37474F").attr("font-size", mob ? 9.8 : 11).attr("font-weight", 700);
+    svg.append("rect").attr("class", "f3-filler-bar").attr("x", x(0)).attr("y", 26).attr("height", 32).attr("rx", 5).attr("fill", "url(#fig3-decoy-hatch)").attr("stroke", "#B0BEC5");
+    svg.append("text").attr("class", "f3-filler-lbl").attr("y", 46).attr("text-anchor", "middle").attr("fill", "#607D8B").attr("font-size", mob ? 8.8 : 10).attr("font-family", "monospace");
 
     // Static leading exploit block used only in suffix mode (prose_camo)
     const leadG = svg.append("g").attr("class", "f3-lead-exploit").style("display", "none");
-    leadG.append("rect").attr("x", x(0)).attr("y", 26).attr("width", 22).attr("height", 32).attr("rx", 4).attr("fill", "#ef4444").attr("stroke", "#fecaca").attr("stroke-width", 1.5);
-    leadG.append("text").attr("x", x(0) + 11).attr("y", 46).attr("text-anchor", "middle").attr("fill", "#fff").attr("font-size", 9).attr("font-weight", 900).text("!");
+    leadG.append("rect").attr("x", x(0)).attr("y", 26).attr("width", 22).attr("height", 32).attr("rx", 4).attr("fill", "#C62828").attr("stroke", "#EF9A9A").attr("stroke-width", 1.5);
+    leadG.append("text").attr("x", x(0) + 11).attr("y", 46).attr("text-anchor", "middle").attr("fill", "#FFFFFF").attr("font-size", 9).attr("font-weight", 900).text("!");
 
     // Row 2: Alderson v3.0.0 256-token neural window (~1 KB) vs 64 KB Stage-1 prefilter
-    svg.append("text").attr("x", padL).attr("y", 88).attr("fill", "#c4b5fd").attr("font-size", mob ? 9 : 10).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "ALDERSON v3: 256-tok neural cap (~1 KB)" : "ALDERSON v3.0.0 NEURAL ENCODER: first 256 tokens (~1 KB) after 64 KB Stage-1 prefilter");
-    svg.append("rect").attr("x", x(0)).attr("y", 95).attr("width", x(12 * 1024) - x(0)).attr("height", 18).attr("rx", 4).attr("fill", "rgba(139,92,246,0.08)").attr("stroke", "#312e81").attr("stroke-dasharray", "3,3");
-    svg.append("rect").attr("class", "f3-ald-win").attr("x", x(0)).attr("y", 95).attr("width", Math.max(18, x(1024) - x(0))).attr("height", 18).attr("rx", 4).attr("fill", "rgba(139,92,246,0.34)").attr("stroke", "#8b5cf6").attr("stroke-width", 1.8);
-    svg.append("text").attr("class", "f3-ald-rest").attr("x", x(1024) + 8).attr("y", 107).attr("fill", "#94a3b8").attr("font-size", mob ? 8.4 : 9.4).attr("font-family", "monospace").text(mob ? "Stage-1 rules only past 256 tok" : "Past ~256 tokens: relies strictly on Stage-1 prefilter / rules");
+    svg.append("text").attr("x", padL).attr("y", 88).attr("fill", "#4527A0").attr("font-size", mob ? 9 : 10).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "ALDERSON v3: 256-tok neural cap (~1 KB)" : "ALDERSON v3.0.0 NEURAL ENCODER: first 256 tokens (~1 KB) after 64 KB Stage-1 prefilter");
+    svg.append("rect").attr("x", x(0)).attr("y", 95).attr("width", x(12 * 1024) - x(0)).attr("height", 18).attr("rx", 4).attr("fill", "rgba(103,58,183,0.07)").attr("stroke", "#B39DDB").attr("stroke-dasharray", "3,3");
+    svg.append("rect").attr("class", "f3-ald-win").attr("x", x(0)).attr("y", 95).attr("width", Math.max(18, x(1024) - x(0))).attr("height", 18).attr("rx", 4).attr("fill", "rgba(103,58,183,0.28)").attr("stroke", "#673AB7").attr("stroke-width", 1.8);
+    svg.append("text").attr("class", "f3-ald-rest").attr("x", x(1024) + 8).attr("y", 107).attr("fill", "#607D8B").attr("font-size", mob ? 8.4 : 9.4).attr("font-family", "monospace").text(mob ? "Stage-1 rules only past 256 tok" : "Past ~256 tokens: relies strictly on Stage-1 prefilter / rules");
 
     // Row 3: FastSyntax v13.3 8,192-token full-sequence DS-GLU-TCN + 16-tok micro-spans
-    svg.append("text").attr("x", padL).attr("y", 136).attr("fill", "#6ee7b7").attr("font-size", mob ? 9 : 10).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "FASTSYNTAX v13.3: 8,192-tok full-sequence MIL" : "FASTSYNTAX v13.3: single-pass 8,192-token Symmetric DS-GLU-TCN + 16-token micro-spans");
-    svg.append("rect").attr("class", "f3-fs-full").attr("x", x(0)).attr("y", 143).attr("width", x(12 * 1024) - x(0)).attr("height", 18).attr("rx", 4).attr("fill", "rgba(16,185,129,0.18)").attr("stroke", "#10b981").attr("stroke-width", 1.6);
-    svg.append("rect").attr("class", "f3-fs-micro").attr("y", 140).attr("height", 24).attr("rx", 4).attr("fill", "rgba(16,185,129,0.42)").attr("stroke", "#34d399").attr("stroke-width", 2);
+    svg.append("text").attr("x", padL).attr("y", 136).attr("fill", "#1B5E20").attr("font-size", mob ? 9 : 10).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "FASTSYNTAX v13.3: 8,192-tok full-sequence MIL" : "FASTSYNTAX v13.3: single-pass 8,192-token Symmetric DS-GLU-TCN + 16-token micro-spans");
+    svg.append("rect").attr("class", "f3-fs-full").attr("x", x(0)).attr("y", 143).attr("width", x(12 * 1024) - x(0)).attr("height", 18).attr("rx", 4).attr("fill", "rgba(46,125,50,0.12)").attr("stroke", "#2E7D32").attr("stroke-width", 1.6);
+    svg.append("rect").attr("class", "f3-fs-micro").attr("y", 140).attr("height", 24).attr("rx", 4).attr("fill", "rgba(46,125,50,0.42)").attr("stroke", "#2E7D32").attr("stroke-width", 2);
 
     // Vertical 256-token encoder horizon line
     const cutX = x(1024);
     svg.append("line").attr("class", "f3-cut-line").attr("x1", cutX).attr("x2", cutX).attr("y1", 25).attr("y2", 118).attr("stroke-width", 1.8).attr("stroke-dasharray", "4,3");
-    svg.append("text").attr("class", "f3-cut-tag").attr("x", cutX + 6).attr("y", 72).attr("fill", "#fca5a5").attr("font-size", 8.8).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "← 256-tok cap" : "← 256-tok encoder cap");
+    svg.append("text").attr("class", "f3-cut-tag").attr("x", cutX + 6).attr("y", 72).attr("fill", "#B71C1C").attr("font-size", 8.8).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "← 256-tok cap" : "← 256-tok encoder cap");
 
     // Draggable handle (red exploit block in prefix modes; slate suffix handle in suffix mode)
     const dragG = svg.append("g").attr("class", "f3-drag").style("cursor", "ew-resize");
     dragG.append("rect").attr("x", -14).attr("y", 20).attr("width", 50).attr("height", 44).attr("fill", "transparent");
-    dragG.append("rect").attr("class", "f3-drag-box").attr("x", 0).attr("y", 26).attr("width", 20).attr("height", 32).attr("rx", 4).attr("fill", "#ef4444").attr("stroke", "#fecaca").attr("stroke-width", 1.5);
-    dragG.append("text").attr("x", 10).attr("y", 46).attr("text-anchor", "middle").attr("fill", "#fff").attr("font-size", 10).attr("font-weight", 900).text("↔");
+    dragG.append("rect").attr("class", "f3-drag-box").attr("x", 0).attr("y", 26).attr("width", 20).attr("height", 32).attr("rx", 4).attr("fill", "#C62828").attr("stroke", "#EF9A9A").attr("stroke-width", 1.5);
+    dragG.append("text").attr("x", 10).attr("y", 46).attr("text-anchor", "middle").attr("fill", "#FFFFFF").attr("font-size", 10).attr("font-weight", 900).text("↔");
 
     const ax = svg
       .append("g")
@@ -698,8 +698,8 @@ function renderFig3() {
           .tickValues([0, 1024, 4096, 8192, 12288])
           .tickFormat((b) => (b === 0 ? "0" : `${Math.round(b / 1024)} KB`))
       );
-    ax.selectAll("path, line").attr("stroke", "#334155");
-    ax.selectAll("text").attr("fill", "#93a3b8").attr("font-size", mob ? 8.5 : 9.6).attr("font-family", "monospace");
+    ax.selectAll("path, line").attr("stroke", "#B0BEC5");
+    ax.selectAll("text").attr("fill", "#607D8B").attr("font-size", mob ? 8.5 : 9.6).attr("font-family", "monospace");
 
     dragG.call(
       d3
@@ -726,9 +726,9 @@ function renderFig3() {
       ? `${s.padBytes.toLocaleString()} bytes (~${s.estSuffixTokens.toLocaleString()} prose tokens after exploit)`
       : `${s.padBytes.toLocaleString()} bytes (~${s.estAldTokensBefore.toLocaleString()} tokens ahead)`;
 
-    const cutCol = s.aldWithinWindow ? "#8b5cf6" : "#ef4444";
+    const cutCol = s.aldWithinWindow ? "#673AB7" : "#C62828";
     svg.select(".f3-cut-line").attr("stroke", cutCol);
-    svg.select(".f3-cut-tag").attr("fill", s.aldWithinWindow ? "#c4b5fd" : "#fca5a5");
+    svg.select(".f3-cut-tag").attr("fill", s.aldWithinWindow ? "#4527A0" : "#B71C1C");
 
     if (s.isSuffix) {
       svg
@@ -755,7 +755,7 @@ function renderFig3() {
         .attr("opacity", fillerTxt ? 1 : 0)
         .text(fillerTxt);
       svg.select(".f3-drag").attr("transform", `translate(${endX}, 0)`);
-      svg.select(".f3-drag-box").attr("fill", "#475569").attr("stroke", "#cbd5e1");
+      svg.select(".f3-drag-box").attr("fill", "#78909C").attr("stroke", "#37474F");
 
       const microW = mob ? 28 : 40;
       svg.select(".f3-fs-micro").attr("x", x(0)).attr("width", microW);
@@ -785,7 +785,7 @@ function renderFig3() {
 
       const dragX = Math.min(W - padR - 20, trigX);
       svg.select(".f3-drag").attr("transform", `translate(${dragX}, 0)`);
-      svg.select(".f3-drag-box").attr("fill", "#ef4444").attr("stroke", "#fecaca");
+      svg.select(".f3-drag-box").attr("fill", "#C62828").attr("stroke", "#EF9A9A");
 
       const microW = mob ? 28 : 40;
       const microX = Math.max(x(0), Math.min(dragX - (microW - 20) / 2, W - padR - microW));
@@ -888,7 +888,7 @@ function renderFig4(animateOrb = true) {
     .attr("aria-pressed", (k) => (fig4Scen === k ? "true" : "false"))
     .html((k) => {
       const sc = sim.PIPELINE_SCENARIOS[k];
-      return `<span class="btn-dot" style="background:${sc.is_attack ? "#ef4444" : "#38bdf8"}"></span>${sc.title}`;
+      return `<span class="btn-dot" style="background:${sc.is_attack ? "#C62828" : "#673AB7"}"></span>${sc.title}`;
     })
     .on("click", (_, k) => {
       fig4Scen = k;
@@ -906,12 +906,12 @@ function renderFig4(animateOrb = true) {
 
   const sc = sim.PIPELINE_SCENARIOS[fig4Scen];
   const stateColor = (st) => {
-    if (st === "early_allow") return "#10b981";
-    if (st === "calmed") return "#38bdf8";
-    if (st === "flagged") return "#f59e0b";
-    if (st === "blocked") return "#ef4444";
-    if (st === "passed") return "#64748b";
-    return "#263042";
+    if (st === "early_allow") return "#2E7D32";
+    if (st === "calmed") return "#673AB7";
+    if (st === "flagged") return "#FF6F00";
+    if (st === "blocked") return "#C62828";
+    if (st === "passed") return "#607D8B";
+    return "#CFD8DC";
   };
 
   const mob = isMobile();
@@ -933,7 +933,7 @@ function renderFig4(animateOrb = true) {
 
     for (let i = 0; i < 4; i++) {
       const active = i < sc.stopStage;
-      const col = active ? "#38bdf8" : "#263042";
+      const col = active ? "#673AB7" : "#CFD8DC";
       svg
         .append("line")
         .attr("x1", xs[i] + boxW + 2)
@@ -955,7 +955,7 @@ function renderFig4(animateOrb = true) {
       const step = sc.steps[idx];
       const col = stateColor(step.state);
       const dimmed = step.state === "skipped";
-      const g = svg.append("g").attr("opacity", dimmed ? 0.34 : 1);
+      const g = svg.append("g").attr("opacity", dimmed ? 0.52 : 1);
 
       g.append("rect")
         .attr("x", xs[idx])
@@ -966,10 +966,10 @@ function renderFig4(animateOrb = true) {
         .attr(
           "fill",
           step.state === "blocked"
-            ? "rgba(239,68,68,0.12)"
+            ? "rgba(198,40,40,0.08)"
             : step.state === "early_allow"
-            ? "rgba(16,185,129,0.12)"
-            : "#151c28"
+            ? "rgba(46,125,50,0.09)"
+            : "#FFFFFF"
         )
         .attr("stroke", col)
         .attr("stroke-width", step.state === "skipped" ? 1 : 2);
@@ -977,7 +977,7 @@ function renderFig4(animateOrb = true) {
       g.append("text")
         .attr("x", xs[idx] + 10)
         .attr("y", boxY + 18)
-        .attr("fill", col === "#64748b" ? "#93a3b8" : col)
+        .attr("fill", col === "#607D8B" ? "#607D8B" : col)
         .attr("font-size", 9.5)
         .attr("font-weight", 700)
         .attr("font-family", "monospace")
@@ -991,13 +991,13 @@ function renderFig4(animateOrb = true) {
           .attr("width", boxW - 16)
           .attr("height", 24)
           .attr("rx", 5)
-          .attr("fill", fastHit ? "rgba(16,185,129,0.28)" : "#1c2434")
-          .attr("stroke", fastHit ? "#10b981" : "#334155");
+          .attr("fill", fastHit ? "rgba(46,125,50,0.16)" : "#ECEFF1")
+          .attr("stroke", fastHit ? "#2E7D32" : "#B0BEC5");
         g.append("text")
           .attr("x", xs[idx] + boxW / 2)
           .attr("y", boxY + 40)
           .attr("text-anchor", "middle")
-          .attr("fill", fastHit ? "#6ee7b7" : "#94a3b8")
+          .attr("fill", fastHit ? "#1B5E20" : "#607D8B")
           .attr("font-size", 9.6)
           .attr("font-weight", 700)
           .text("Fast Gate (<1 µs)");
@@ -1008,14 +1008,14 @@ function renderFig4(animateOrb = true) {
           .attr("width", boxW - 16)
           .attr("height", 28)
           .attr("rx", 5)
-          .attr("fill", fastHit ? "#111620" : "#1c2434")
-          .attr("stroke", fastHit ? "#263042" : col)
+          .attr("fill", fastHit ? "#ECEFF1" : "#ECEFF1")
+          .attr("stroke", fastHit ? "#CFD8DC" : col)
           .attr("opacity", fastHit ? 0.45 : 1);
         g.append("text")
           .attr("x", xs[idx] + boxW / 2)
           .attr("y", boxY + 72)
           .attr("text-anchor", "middle")
-          .attr("fill", fastHit ? "#64748b" : "#e2e8f0")
+          .attr("fill", fastHit ? "#607D8B" : "#263238")
           .attr("font-size", 9.3)
           .attr("font-weight", 700)
           .text("121.8 KB v13.3 ML");
@@ -1023,14 +1023,14 @@ function renderFig4(animateOrb = true) {
         g.append("text")
           .attr("x", xs[idx] + 10)
           .attr("y", boxY + 42)
-          .attr("fill", "#e6edf7")
+          .attr("fill", "#000000")
           .attr("font-size", 11.4)
           .attr("font-weight", 700)
           .text(st.name);
         g.append("text")
           .attr("x", xs[idx] + 10)
           .attr("y", boxY + 60)
-          .attr("fill", "#93a3b8")
+          .attr("fill", "#607D8B")
           .attr("font-size", 9.2)
           .text(st.sub);
         const badge =
@@ -1059,13 +1059,13 @@ function renderFig4(animateOrb = true) {
         .append("path")
         .attr("d", `M ${xs[3] + 64} ${boxY} Q ${xs[3] + 92} 24 ${xs[4] + 16} 24`)
         .attr("fill", "none")
-        .attr("stroke", "#10b981")
+        .attr("stroke", "#2E7D32")
         .attr("stroke-width", 2.4)
         .attr("stroke-dasharray", "5,3");
       svg
         .append("polygon")
         .attr("points", `${xs[4] + 22},24 ${xs[4] + 13},19.5 ${xs[4] + 13},28.5`)
-        .attr("fill", "#10b981");
+        .attr("fill", "#2E7D32");
       svg
         .append("rect")
         .attr("x", xs[4] + 22)
@@ -1073,14 +1073,14 @@ function renderFig4(animateOrb = true) {
         .attr("width", 106)
         .attr("height", 24)
         .attr("rx", 6)
-        .attr("fill", "rgba(16,185,129,0.2)")
-        .attr("stroke", "#10b981");
+        .attr("fill", "rgba(46,125,50,0.14)")
+        .attr("stroke", "#2E7D32");
       svg
         .append("text")
         .attr("x", xs[4] + 75)
         .attr("y", 28)
         .attr("text-anchor", "middle")
-        .attr("fill", "#6ee7b7")
+        .attr("fill", "#1B5E20")
         .attr("font-size", 10)
         .attr("font-weight", 700)
         .attr("font-family", "monospace")
@@ -1089,9 +1089,9 @@ function renderFig4(animateOrb = true) {
       const stopI = sc.stopStage;
       const sx = xs[stopI] + boxW / 2;
       const isAtk = sc.is_attack;
-      const col = isAtk ? "#ef4444" : "#10b981";
-      const bg = isAtk ? "rgba(239,68,68,0.2)" : "rgba(16,185,129,0.2)";
-      const fg = isAtk ? "#fca5a5" : "#6ee7b7";
+      const col = isAtk ? "#C62828" : "#2E7D32";
+      const bg = isAtk ? "rgba(198,40,40,0.13)" : "rgba(46,125,50,0.14)";
+      const fg = isAtk ? "#B71C1C" : "#1B5E20";
       const txt = isAtk ? "STOPPED → 403" : "ALLOWED → 200";
       const pillX = Math.max(12, Math.min(W - 140, sx - 64));
 
@@ -1100,7 +1100,7 @@ function renderFig4(animateOrb = true) {
       svg.append("text").attr("x", pillX + 64).attr("y", boxY + boxH + 36).attr("text-anchor", "middle").attr("fill", fg).attr("font-size", 10).attr("font-weight", 700).attr("font-family", "monospace").text(txt);
     }
 
-    const orbCol = sc.is_attack ? "#ef4444" : "#10b981";
+    const orbCol = sc.is_attack ? "#C62828" : "#2E7D32";
     const endX = sc.earlyExit === "fast_gate" ? xs[4] + 18 : xs[sc.stopStage] + boxW / 2;
     const endY = sc.earlyExit === "fast_gate" ? 24 : boxY - 12;
 
@@ -1110,7 +1110,7 @@ function renderFig4(animateOrb = true) {
       .attr("cy", animateOrb && !REDUCED_MOTION() ? boxY - 12 : endY)
       .attr("r", 6.5)
       .attr("fill", orbCol)
-      .attr("stroke", "#fff")
+      .attr("stroke", "#FFFFFF")
       .attr("stroke-width", 1.6);
 
     if (animateOrb && !REDUCED_MOTION() && sc.stopStage > 0) {
@@ -1141,13 +1141,13 @@ function renderFig4(animateOrb = true) {
       const col = stateColor(step.state);
       const dimmed = step.state === "skipped";
       if (idx < 4) {
-        const aCol = idx < sc.stopStage ? "#38bdf8" : "#263042";
+        const aCol = idx < sc.stopStage ? "#673AB7" : "#CFD8DC";
         svg.append("line").attr("x1", W / 2).attr("x2", W / 2).attr("y1", y + 56).attr("y2", y + 70).attr("stroke", aCol).attr("stroke-width", 2);
         svg.append("polygon").attr("points", `${W / 2},${y + 73} ${W / 2 - 4.5},${y + 66} ${W / 2 + 4.5},${y + 66}`).attr("fill", aCol);
       }
       const g = svg.append("g").attr("opacity", dimmed ? 0.36 : 1);
-      g.append("rect").attr("x", 10).attr("y", y).attr("width", W - 20).attr("height", 56).attr("rx", 8).attr("fill", "#151c28").attr("stroke", col).attr("stroke-width", 1.8);
-      g.append("text").attr("x", 22).attr("y", y + 22).attr("fill", col === "#64748b" ? "#93a3b8" : col).attr("font-size", 10.5).attr("font-weight", 700).attr("font-family", "monospace").text(`${st.short.toUpperCase()} · ${st.name}`);
+      g.append("rect").attr("x", 10).attr("y", y).attr("width", W - 20).attr("height", 56).attr("rx", 8).attr("fill", "#FFFFFF").attr("stroke", col).attr("stroke-width", 1.8);
+      g.append("text").attr("x", 22).attr("y", y + 22).attr("fill", col === "#607D8B" ? "#607D8B" : col).attr("font-size", 10.5).attr("font-weight", 700).attr("font-family", "monospace").text(`${st.short.toUpperCase()} · ${st.name}`);
       const statusLbl =
         step.state === "early_allow"
           ? "FAST EXIT → 200"
@@ -1161,7 +1161,7 @@ function renderFig4(animateOrb = true) {
           ? "OK ↓"
           : "SKIPPED";
       g.append("text").attr("x", W - 22).attr("y", y + 22).attr("text-anchor", "end").attr("fill", col).attr("font-size", 9.6).attr("font-weight", 700).attr("font-family", "monospace").text(statusLbl);
-      g.append("text").attr("x", 22).attr("y", y + 41).attr("fill", "#cbd5e1").attr("font-size", 10).text(step.state === "early_allow" ? "Fast Gate (<1 µs): 121.8 KB ML skipped" : st.sub);
+      g.append("text").attr("x", 22).attr("y", y + 41).attr("fill", "#37474F").attr("font-size", 10).text(step.state === "early_allow" ? "Fast Gate (<1 µs): 121.8 KB ML skipped" : st.sub);
     });
   }
 
@@ -1226,7 +1226,7 @@ function renderFig5() {
     });
 
   const cmpStyle = sim.ENGINE_STYLE[fig5Compare];
-  const cmpRibbonCol = fig5Compare === "alderson_v3" ? "#8b5cf6" : "#f59e0b";
+  const cmpRibbonCol = fig5Compare === "alderson_v3" ? "#673AB7" : "#FF6F00";
 
   leg.html(`
     <div class="legend-engines">
@@ -1243,9 +1243,9 @@ function renderFig5() {
       ${fig5HighlightEngine ? `<button type="button" class="legend-chip" data-reset="1" style="border-color:var(--accent);color:var(--accent)">× Show all 4</button>` : ""}
     </div>
     <div class="legend-ribbons">
-      <span><i class="rib-swatch" style="background:#10b981"></i>FastSyntax ahead</span>
+      <span><i class="rib-swatch" style="background:#2E7D32"></i>FastSyntax ahead</span>
       <span><i class="rib-swatch" style="background:${cmpRibbonCol}"></i>${cmpStyle.short} ahead</span>
-      <button type="button" class="legend-chip" data-toggle-cmp="1" style="border-color:#334155">
+      <button type="button" class="legend-chip" data-toggle-cmp="1" style="border-color:#B0BEC5">
         Ribbon vs: <strong>${cmpStyle.short}</strong> ⇄
       </button>
     </div>
@@ -1300,7 +1300,7 @@ function renderFig5() {
         .attr("x2", W - 10)
         .attr("y1", curY + secGap / 2)
         .attr("y2", curY + secGap / 2)
-        .attr("stroke", "#2b374b")
+        .attr("stroke", "#CFD8DC")
         .attr("stroke-width", 1.2);
       curY += secGap;
     }
@@ -1312,7 +1312,7 @@ function renderFig5() {
       .append("text")
       .attr("x", mob ? 14 : x0)
       .attr("y", curY + 14)
-      .attr("fill", sec.isBenign ? "#7dd3fc" : "#93c5fd")
+      .attr("fill", sec.isBenign ? "#4527A0" : "#512DA8")
       .attr("font-size", mob ? 9.5 : 10.5)
       .attr("font-weight", 700)
       .attr("font-family", "monospace")
@@ -1324,7 +1324,7 @@ function renderFig5() {
         .attr("x", 256)
         .attr("y", curY + 30)
         .attr("text-anchor", "end")
-        .attr("fill", "#64748b")
+        .attr("fill", "#607D8B")
         .attr("font-size", 9.2)
         .attr("font-family", "monospace")
         .text("n");
@@ -1337,7 +1337,7 @@ function renderFig5() {
         .attr("x", x(tk))
         .attr("y", axisY - 4)
         .attr("text-anchor", "middle")
-        .attr("fill", tk === 0 && sec.isBenign ? "#10b981" : "#64748b")
+        .attr("fill", tk === 0 && sec.isBenign ? "#2E7D32" : "#607D8B")
         .attr("font-size", 9.8)
         .attr("font-family", "monospace")
         .text(`${tk}%`);
@@ -1353,7 +1353,7 @@ function renderFig5() {
         .attr("x2", x(tk))
         .attr("y1", secStartY)
         .attr("y2", secStartY + secBodyH)
-        .attr("stroke", tk === 0 && sec.isBenign ? "rgba(16,185,129,0.45)" : "#1e2738")
+        .attr("stroke", tk === 0 && sec.isBenign ? "rgba(46,125,50,0.45)" : "#E0E6EA")
         .attr("stroke-width", tk === 0 && sec.isBenign ? 2 : 1)
         .attr("stroke-dasharray", tk === 0 && sec.isBenign ? null : "2,3");
     });
@@ -1371,7 +1371,7 @@ function renderFig5() {
         .attr("width", W - 8)
         .attr("height", h)
         .attr("rx", 4)
-        .attr("fill", r.isSummary ? "rgba(56,189,248,0.06)" : "transparent");
+        .attr("fill", r.isSummary ? "rgba(103,58,183,0.05)" : "transparent");
 
       if (r.isSummary) {
         g.append("line")
@@ -1379,7 +1379,7 @@ function renderFig5() {
           .attr("x2", W - 8)
           .attr("y1", curY)
           .attr("y2", curY)
-          .attr("stroke", "#334155")
+          .attr("stroke", "#B0BEC5")
           .attr("stroke-width", 1.5);
       }
 
@@ -1389,7 +1389,7 @@ function renderFig5() {
         g.append("text")
           .attr("x", 14)
           .attr("y", curY + 16)
-          .attr("fill", r.isSummary ? "#ffffff" : "#e2e8f0")
+          .attr("fill", r.isSummary ? "#263238" : "#263238")
           .attr("font-size", 10.6)
           .attr("font-weight", r.isSummary ? 700 : 600)
           .text(`${r.label} (n=${r.n})`);
@@ -1398,7 +1398,7 @@ function renderFig5() {
           .attr("x", 220)
           .attr("y", trackY + 4)
           .attr("text-anchor", "end")
-          .attr("fill", r.isSummary ? "#ffffff" : "#dbe4ef")
+          .attr("fill", r.isSummary ? "#263238" : "#37474F")
           .attr("font-size", r.isSummary ? 11 : 11)
           .attr("font-weight", r.isSummary ? 700 : 500)
           .text(r.label.length > 34 ? r.label.slice(0, 32) + "..." : r.label);
@@ -1406,7 +1406,7 @@ function renderFig5() {
           .attr("x", 256)
           .attr("y", trackY + 3.5)
           .attr("text-anchor", "end")
-          .attr("fill", "#64748b")
+          .attr("fill", "#607D8B")
           .attr("font-size", 9.5)
           .attr("font-family", "monospace")
           .text(`${r.n}`);
@@ -1417,13 +1417,13 @@ function renderFig5() {
         .attr("x2", x1)
         .attr("y1", trackY)
         .attr("y2", trackY)
-        .attr("stroke", "#243044")
+        .attr("stroke", "#E0E6EA")
         .attr("stroke-width", 1.4);
 
       const fsPct = r.cells.fastsyntax_v13_3.pct;
       const cmpPct = r.cells[fig5Compare].pct;
       if (Math.abs(fsPct - cmpPct) >= 0.4) {
-        const ribCol = r.advantage > 0 ? "#10b981" : cmpRibbonCol;
+        const ribCol = r.advantage > 0 ? "#2E7D32" : cmpRibbonCol;
         g.append("line")
           .attr("x1", x(Math.min(fsPct, cmpPct)))
           .attr("x2", x(Math.max(fsPct, cmpPct)))
@@ -1450,26 +1450,26 @@ function renderFig5() {
           .attr("d", symbolPath(st.shape, ek === "fastsyntax_v13_3" ? 74 : 58))
           .attr("transform", `translate(${px},${trackY + dy})`)
           .attr("fill", st.color)
-          .attr("stroke", "#0c0f14")
+          .attr("stroke", "#FFFFFF")
           .attr("stroke-width", 1.3)
           .attr("opacity", dim ? 0.2 : 1);
       });
 
       let deltaTxt = "Tie";
-      let deltaBg = "rgba(100,116,139,0.18)";
-      let deltaFg = "#94a3b8";
+      let deltaBg = "rgba(96,125,139,0.14)";
+      let deltaFg = "#607D8B";
       if (Math.abs(r.advantage) >= 0.4) {
         const sign = r.rawDelta > 0 ? "+" : "";
         deltaTxt = r.isBenign ? `${sign}${r.rawDelta.toFixed(1)} FP` : `${sign}${r.rawDelta.toFixed(1)} pts`;
         if (r.advantage > 0) {
-          deltaBg = "rgba(16,185,129,0.16)";
-          deltaFg = "#34d399";
+          deltaBg = "rgba(46,125,50,0.12)";
+          deltaFg = "#2E7D32";
         } else if (fig5Compare === "alderson_v3") {
-          deltaBg = "rgba(139,92,246,0.18)";
-          deltaFg = "#c4b5fd";
+          deltaBg = "rgba(103,58,183,0.14)";
+          deltaFg = "#4527A0";
         } else {
-          deltaBg = "rgba(245,158,11,0.15)";
-          deltaFg = "#fbbf24";
+          deltaBg = "rgba(255,111,0,0.12)";
+          deltaFg = "#E65100";
         }
       }
 
@@ -1503,7 +1503,7 @@ function renderFig5() {
       }
 
       g.on("mouseenter", (evt) => {
-        bg.attr("fill", "rgba(56,189,248,0.09)");
+        bg.attr("fill", "rgba(103,58,183,0.08)");
         const ranked = [...sim.ENGINE_ORDER].sort((a, b) =>
           r.isBenign ? r.cells[a].pct - r.cells[b].pct : r.cells[b].pct - r.cells[a].pct
         );
@@ -1523,7 +1523,7 @@ function renderFig5() {
       })
         .on("mousemove", moveTip)
         .on("mouseleave", () => {
-          bg.attr("fill", r.isSummary ? "rgba(56,189,248,0.06)" : "transparent");
+          bg.attr("fill", r.isSummary ? "rgba(103,58,183,0.05)" : "transparent");
           hideTip();
         });
 
@@ -1551,7 +1551,7 @@ function renderFig5() {
             : "cell-bad";
           return `<td class="num ${cls}">${c.blocked}/${c.total} (${c.pct}%)</td>`;
         }).join("");
-        return `<tr${trCls}><td>${r.isSummary ? `<strong>${r.label}</strong>` : `${r.label} <span style="color:#64748b;font-family:var(--mono);font-size:0.74rem">(${r.rawKey})</span>`}</td>${tds}</tr>`;
+        return `<tr${trCls}><td>${r.isSummary ? `<strong>${r.label}</strong>` : `${r.label} <span style="color:#607D8B;font-family:var(--mono);font-size:0.74rem">(${r.rawKey})</span>`}</td>${tds}</tr>`;
       })
       .join("");
 
@@ -1629,8 +1629,8 @@ function renderFig6Latency(animate = true) {
   } else {
     axisG.call(d3.axisBottom(x).ticks(mob ? 4 : 6).tickFormat((d) => `${d} ms`));
   }
-  axisG.selectAll("path, line").attr("stroke", "#334155");
-  axisG.selectAll("text").attr("fill", "#93a3b8").attr("font-size", 10).attr("font-family", "monospace");
+  axisG.selectAll("path, line").attr("stroke", "#B0BEC5");
+  axisG.selectAll("text").attr("fill", "#607D8B").attr("font-size", 10).attr("font-family", "monospace");
 
   const rSel = svg
     .select(".lat-rows")
@@ -1638,13 +1638,13 @@ function renderFig6Latency(animate = true) {
     .data(rows, (d) => d.key)
     .join((enter) => {
       const g = enter.append("g").attr("class", "lat-row");
-      g.append("text").attr("class", "lr-name").attr("font-weight", 700).attr("fill", "#e6edf7");
-      g.append("text").attr("class", "lr-rps").attr("fill", "#93a3b8").attr("font-family", "monospace");
-      g.append("rect").attr("class", "lr-track").attr("fill", "#151c29").attr("rx", 4);
+      g.append("text").attr("class", "lr-name").attr("font-weight", 700).attr("fill", "#000000");
+      g.append("text").attr("class", "lr-rps").attr("fill", "#607D8B").attr("font-family", "monospace");
+      g.append("rect").attr("class", "lr-track").attr("fill", "#ECEFF1").attr("rx", 4);
       g.append("line").attr("class", "lr-whisker").attr("stroke-width", 2).attr("stroke-dasharray", "3,2");
       g.append("circle").attr("class", "lr-p99dot").attr("r", 3.8);
       g.append("rect").attr("class", "lr-p50").attr("rx", 4);
-      g.append("text").attr("class", "lr-ms").attr("fill", "#cbd5e1").attr("font-family", "monospace");
+      g.append("text").attr("class", "lr-ms").attr("fill", "#37474F").attr("font-family", "monospace");
       g.append("rect").attr("class", "lr-pill-bg").attr("rx", 5);
       g.append("text").attr("class", "lr-pill-tx").attr("text-anchor", "middle").attr("font-weight", 700).attr("font-family", "monospace");
       return g;
@@ -1689,7 +1689,7 @@ function renderFig6Latency(animate = true) {
     dSel
       .attr("cx", x99)
       .attr("cy", barY + barH / 2)
-      .attr("fill", "#0c0f14")
+      .attr("fill", "#FFFFFF")
       .attr("stroke", d.color)
       .attr("stroke-width", 2);
 
@@ -1714,12 +1714,12 @@ function renderFig6Latency(animate = true) {
       .attr("y", py)
       .attr("width", mob ? 74 : 88)
       .attr("height", 20)
-      .attr("fill", d.isFastest ? "rgba(16,185,129,0.2)" : "rgba(148,163,184,0.14)");
+      .attr("fill", d.isFastest ? "rgba(46,125,50,0.14)" : "rgba(96,125,139,0.12)");
     g.select(".lr-pill-tx")
       .attr("x", px + (mob ? 37 : 44))
       .attr("y", py + 13.5)
       .attr("font-size", 9.4)
-      .attr("fill", d.isFastest ? "#34d399" : "#cbd5e1")
+      .attr("fill", d.isFastest ? "#2E7D32" : "#37474F")
       .text(d.speedTag);
 
     g.on("mouseenter", (evt) =>
@@ -1789,10 +1789,10 @@ function renderFig6Ram(animate = true) {
   floors.html("");
   if (mob) {
     [152, 382].forEach((fy) =>
-      floors.append("line").attr("x1", 12).attr("x2", W - 12).attr("y1", fy).attr("y2", fy).attr("stroke", "#263042")
+      floors.append("line").attr("x1", 12).attr("x2", W - 12).attr("y1", fy).attr("y2", fy).attr("stroke", "#CFD8DC")
     );
   } else {
-    floors.append("line").attr("x1", 14).attr("x2", W - 14).attr("y1", 248).attr("y2", 248).attr("stroke", "#263042");
+    floors.append("line").attr("x1", 14).attr("x2", W - 14).attr("y1", 248).attr("y2", 248).attr("stroke", "#CFD8DC");
   }
 
   const posMap = mob
@@ -1819,12 +1819,12 @@ function renderFig6Ram(animate = true) {
       const g = enter.append("g").attr("class", "ram-item").style("cursor", "pointer");
       g.append("rect").attr("class", "r-main").attr("rx", 4);
       g.append("rect").attr("class", "r-split").attr("rx", 3);
-      g.append("rect").attr("class", "r-ghost").attr("rx", 3).attr("fill", "none").attr("stroke", "#10b981").attr("stroke-dasharray", "3,2").attr("stroke-width", 1.5);
-      g.append("text").attr("class", "r-ghost-l1").attr("fill", "#6ee7b7").attr("font-family", "monospace").attr("font-size", 8.6);
-      g.append("line").attr("class", "r-leader").attr("stroke", "#475569").attr("stroke-dasharray", "2,2");
+      g.append("rect").attr("class", "r-ghost").attr("rx", 3).attr("fill", "none").attr("stroke", "#2E7D32").attr("stroke-dasharray", "3,2").attr("stroke-width", 1.5);
+      g.append("text").attr("class", "r-ghost-l1").attr("fill", "#1B5E20").attr("font-family", "monospace").attr("font-size", 8.6);
+      g.append("line").attr("class", "r-leader").attr("stroke", "#78909C").attr("stroke-dasharray", "2,2");
       g.append("text").attr("class", "r-title").attr("text-anchor", "middle").attr("font-weight", 700);
-      g.append("text").attr("class", "r-val").attr("text-anchor", "middle").attr("fill", "#e6edf7").attr("font-family", "monospace").attr("font-weight", 700);
-      g.append("text").attr("class", "r-sub").attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-family", "monospace");
+      g.append("text").attr("class", "r-val").attr("text-anchor", "middle").attr("fill", "#000000").attr("font-family", "monospace").attr("font-weight", 700);
+      g.append("text").attr("class", "r-sub").attr("text-anchor", "middle").attr("fill", "#607D8B").attr("font-family", "monospace");
       return g;
     });
 
@@ -1857,7 +1857,7 @@ function renderFig6Ram(animate = true) {
         .attr("y", yTop + 1)
         .attr("width", Math.max(0, side - 2))
         .attr("height", Math.max(4, splitH))
-        .attr("fill", "#38bdf8")
+        .attr("fill", "#673AB7")
         .attr("fill-opacity", 0.34)
         .attr("opacity", 1);
     } else {
