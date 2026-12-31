@@ -59,7 +59,7 @@
         For twenty years, most open-source firewalls have solved this problem with community-maintained rulebooks of regular expressions. We wanted to know whether a tiny neural model, small enough to live inside a processor’s on-chip cache, could compete with both established OWASP Core Rule Set engines and a higher-capacity modern neural sidecar across unseen real-world traffic. We ran six Docker configurations against <strong>16,447 live HTTP requests</strong> across seven suites (<strong>98,682 requests total</strong>): Suites A through E (<strong>14,027 requests</strong>), a blind long-document and Unicode suite (<strong>Blind Holdout G, 1,600 requests</strong>), and Wallarm’s read-only external <strong>GoTestWAF</strong> corpus (<strong>820 HTTP requests</strong>). Every single probe carried a unique client IP so zero per-client state leaked across requests.
       </p>
       <p>
-        The short answer is <strong>yes, both open-weight neural approaches outperform default out-of-the-box OWASP CRS rulebooks by +7.4 to +27.4 percentage points of Balanced Accuracy across every suite, while trading leads with each other along clean architectural lines</strong>.
+        The short answer is <strong>yes</strong>. Both open-weight neural firewalls beat default out-of-the-box OWASP CRS rulebooks by +7.4 to +27.4 percentage points of Balanced Accuracy across every suite, and each wins different tests depending on how it is built.
       </p>
 
       <div class="tldr">
