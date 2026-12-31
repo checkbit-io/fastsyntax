@@ -3,23 +3,22 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Inside a 112 KB neural firewall: the math behind FastSyntax</title>
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <title>Inside a 122 KB neural firewall: the math behind FastSyntax</title>
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body>
   <nav class="topbar">
     <div class="topbar-inner">
       <a class="brand" href="#top">Checkbit Research</a>
       <div class="nav-links">
-        <a href="#byte-budget">112 KB Map</a>
-        <a href="#peak-window">1. Window</a>
-        <a href="#subword-tokenizer">2. Subwords</a>
-        <a href="#dilated-tcn">3. TCN</a>
-        <a href="#glu-and-pooling">4. Pooling</a>
+        <a href="#byte-budget">122 KB Map</a>
+        <a href="#stage1-canon">1. Stage 1</a>
+        <a href="#subword-tokenizer">2. BPE</a>
+        <a href="#dilated-tcn">3. DS-TCN</a>
+        <a href="#film-and-mil">4. FiLM+MIL</a>
         <a href="#int8-quantization">5. INT8</a>
         <a href="#monotonic-gbdt">6. Trees</a>
         <a href="#platt-calibration">7. Platt</a>
-        <a href="#anti-distraction">8. Local Pool</a>
         <a href="#tradeoffs">Tradeoffs</a>
         <a href="#references">Refs</a>
       </div>
@@ -29,532 +28,489 @@
   <main id="top">
     <header class="hero">
       <div class="kicker">Web Security &amp; Applied Math · Interactive Explorable Guide</div>
-      <h1>Inside a 112 KB neural firewall: the math behind FastSyntax</h1>
+      <h1>Inside a 122 KB neural firewall: the math behind FastSyntax</h1>
       <p class="subtitle">
-        In our companion benchmark, a 111.6-kilobyte pure-Rust filter outscored classic regex firewalls across five live test suites while running in under a millisecond. None of its mathematics is brand-new theory. Instead, it chains eight classical mathematical primitives into a compact pipeline where every design decision carries a concrete engineering tradeoff.
+        In our <a href="../comparison/index.html" data-cross-link="comparison">companion benchmark</a>, a 121.8-kilobyte pure-Rust filter packaged in standard SafeTensors averaged 92.2% Balanced Accuracy across five live test suites while scanning up to 8,192 tokens per request with no external ML runtime. None of its mathematics is brand-new theory. Instead, it composes seven classical mathematical primitives into a compact pipeline where every choice carries a real measured tradeoff.
       </p>
-      <div class="meta">Checkbit Research · December 2026 · Interactive math walkthrough of FastSyntax v12 (114,254 bytes) · Apache-2.0</div>
+      <div class="meta">Checkbit Research · December 2026 · Interactive math walkthrough of FastSyntax v13.3 (124,746 bytes · <a href="https://huggingface.co/checkbit/fastsyntax-v13.3" target="_blank" rel="noopener">Hugging Face SafeTensors</a>) · Apache-2.0</div>
     </header>
 
     <!-- OPENING + FIGURE 0: BYTE BUDGET MAP -->
     <section id="byte-budget">
-      <h2>What actually lives inside 114,254 bytes?</h2>
+      <h2>What actually lives inside 124,746 bytes?</h2>
       <p>
-        When a web server receives an HTTP request, it does not see "an attack" or "a customer." It sees a sequence of raw bytes. A customer support ticket asking someone to "select a plan and drop the old addon" shares the exact same English words as a database exploit. Turning those bytes into a calibrated probability of attack inside one millisecond requires shrinking an entire machine-learning pipeline down to the size of a single small photograph.
+        When a web server receives an HTTP request, it does not see "an attack" or "a customer." It sees raw bytes. A support ticket asking someone to "select a plan and drop the old addon" shares the same English words as a database exploit, and a 6 KB marketing email shares the same angle brackets as a cross-site scripting attack. Turning those bytes into a calibrated attack probability inside the proxy process itself, without running a separate ML inference sidecar, requires shrinking an entire machine-learning stack down to the size of a single small photograph.
       </p>
       <p>
-        Before stepping through the math, it helps to be completely direct about what is novel here and what is not. FastSyntax v12 uses <strong>no new foundational mathematics</strong>. Every equation inside it is textbook computer science and statistics: Shannon entropy<sup class="ref"><a href="#ref-1">[1]</a></sup>, finite-state string matching<sup class="ref"><a href="#ref-2">[2]</a></sup><sup class="ref"><a href="#ref-3">[3]</a></sup>, subword tokenization<sup class="ref"><a href="#ref-4">[4]</a></sup>, dilated causal convolutions<sup class="ref"><a href="#ref-5">[5]</a></sup>, gated linear units<sup class="ref"><a href="#ref-6">[6]</a></sup>, temporal convolutional networks<sup class="ref"><a href="#ref-7">[7]</a></sup>, symmetric 8-bit integer quantization<sup class="ref"><a href="#ref-8">[8]</a></sup>, out-of-fold gradient-boosted decision trees with monotonicity constraints<sup class="ref"><a href="#ref-9">[9]</a></sup><sup class="ref"><a href="#ref-10">[10]</a></sup>, logistic Platt calibration<sup class="ref"><a href="#ref-11">[11]</a></sup>, and Bonferroni multiple-testing damping<sup class="ref"><a href="#ref-12">[12]</a></sup>.
+        Before stepping through the math, it helps to be completely direct about what is novel here and what is not. FastSyntax v13.3 uses <strong>no new foundational mathematics</strong>. Every component inside it is well-established computer science and statistics: finite-state string matching<sup class="ref"><a href="#ref-1">[1]</a></sup><sup class="ref"><a href="#ref-2">[2]</a></sup>, Unicode security canonicalization<sup class="ref"><a href="#ref-3">[3]</a></sup>, byte-level subword tokenization<sup class="ref"><a href="#ref-4">[4]</a></sup>, dilated convolutions<sup class="ref"><a href="#ref-5">[5]</a></sup>, gated linear units<sup class="ref"><a href="#ref-6">[6]</a></sup>, temporal convolutional networks<sup class="ref"><a href="#ref-7">[7]</a></sup>, feature-wise linear modulation (FiLM)<sup class="ref"><a href="#ref-8">[8]</a></sup>, multiple-instance learning<sup class="ref"><a href="#ref-9">[9]</a></sup>, symmetric per-channel 8-bit integer quantization<sup class="ref"><a href="#ref-10">[10]</a></sup>, out-of-fold gradient-boosted decision trees with monotonicity constraints<sup class="ref"><a href="#ref-11">[11]</a></sup><sup class="ref"><a href="#ref-12">[12]</a></sup>, and logistic Platt calibration<sup class="ref"><a href="#ref-13">[13]</a></sup>.
       </p>
       <p>
-        Two quick pieces of terminology make the rest of this guide easy to read. First, we refer to each individual unpacked input field (a query value, a JSON string, a cookie, or a URL path) as a <strong>leaf</strong>. Second, all weights and trees are compiled into one binary file (<code>checkbit-syntax-v12.cbsx</code>, our compact <code>CBSX v6</code> bundle format), where neural weights are stored as compact 8-bit integers (<strong>INT8</strong>) instead of standard 32-bit floating-point numbers (<strong>FP32</strong>). All kilobyte figures below use binary kilobytes (<code>1 KB = 1,024 bytes</code>), so the entire file totals <strong>114,254 bytes (111.58 KB)</strong> and fits inside a modern CPU’s L2 cache.
+        Two short definitions make the rest of this guide easy to read. First, we refer to each unpacked input field (a URL path, a query value, a JSON string, a GraphQL query, or a cookie) as a <strong>leaf</strong>. Second, all 70 native tensors (tokenizer tables, INT8 neural weights with FP16 per-channel scales, calibration constants, and 200 decision trees) live inside one standard Hugging Face SafeTensors file (<a href="https://huggingface.co/checkbit/fastsyntax-v13.3" target="_blank" rel="noopener"><code>fastsyntax-v13.3.safetensors</code></a>, SHA-256 <code>96d9672b...</code>, loaded natively in Rust via <code>safetensors v0.8.0</code>). All kilobyte figures below use binary kilobytes (<code>1 KB = 1,024 bytes</code>), so the entire self-contained file totals <strong>124,746 bytes (121.82 KB)</strong> (118,114 B raw tensor payload plus 6,632 B standard SafeTensors JSON header) and sits comfortably inside a modern CPU’s L2 cache.
       </p>
       <p>
-        Throughout this essay, we also cite real blind-test failure boundaries from held-out benchmark suites: <strong>Suite A</strong> (unseen OWASP APIs, evasions, and security guides), <strong>Suite D</strong> (cross-dataset blind web traffic and gray-box stress tests), <strong>Suite E</strong> (a 3,675-request cold blind suite frozen before training began), plus <strong>DecoyBench</strong> (1,000 adversarial decoy-distraction probes) and <strong>Holdout Suite F</strong> (a 1,200-request one-shot long-field holdout used to verify our zero-retrain inference upgrade in Section 8). Hover any block in the binary map below for exact sizes, or click it to jump straight to that primitive.
+        To keep exact byte parity with our <a href="../comparison/index.html" data-cross-link="comparison">companion comparison essay</a>, Figure 0 groups the file into its two top-level halves: <strong>80,390 B (78.51 KB)</strong> for the SafeTensors JSON header, calibration tensors, the 1,024-token BPE table, and the 65,152-parameter INT8 encoder, plus <strong>44,356 B (43.32 KB)</strong> for the 200-tree monotonic GBDT meta-arbiter. Hover any segment below for exact byte counts, or click it to jump straight to its math.
       </p>
 
       <div class="figure-card">
-        <div class="figure-label">Figure 0 · Exact Binary Anatomy (CBSX v6)</div>
-        <div class="figure-title">Every Byte Inside FastSyntax v12 (114,254 Bytes · 111.58 KB Total)</div>
+        <div class="figure-label">Figure 0 · Exact SafeTensors Anatomy (70 Native Tensors)</div>
+        <div class="figure-title">Every Byte Inside FastSyntax v13.3 (124,746 Bytes · 121.82 KB Total)</div>
         <div class="figure-desc">
-          Half the file holds a 51,949-parameter INT8 neural leaf encoder (58,436 B = 57.07 KB, plus 1.44 KB subwords and 24 B header). The other half holds 260 monotonic exact-FP32 decision trees (54,318 B = 53.04 KB). Hover any segment for exact bytes, or click it to jump to its math.
+          Matches our companion benchmark to the exact byte: 80,390 B (78.51 KB) for SafeTensors header, 1,024-BPE table, and INT8 encoder + 44,356 B (43.32 KB) for 200 monotonic exact-FP32 trees (5,494 nodes). Hover any block for exact counts, or click to jump to that primitive.
         </div>
         <div class="svg-stage" id="fig0-budget-svg"></div>
         <div class="verdict-banner" id="fig0-budget-detail" style="margin-top:12px;margin-bottom:0"></div>
       </div>
 
       <p>
-        Two fast paths run before any machine learning wakes up. First, deterministic <strong>Stage 0 and Stage 2a</strong> checks reject malformed protocol envelopes (like obsolete mainframe charsets or 1990s cookie smuggling) and exact exploit gadgets immediately. Second, clean API calls containing only ordinary letters, digits, and safe punctuation exit at a sub-microsecond <strong>Fast Gate</strong> (clearing 1 KB JSON POSTs in <code>0.26 ms</code> over live HTTP). Everything below governs the ambiguous requests that cross both gates into the full mathematical pipeline.
+        Two fast paths run before the neural model wakes up. First, deterministic <strong>Stage 0 and Stage 2a</strong> guards stop malformed protocol envelopes (obsolete charsets, archaic cookie smuggling) and unambiguous exploit gadgets right away. Second, clean API requests containing only safe characters exit at a sub-microsecond <strong>Fast Gate</strong> (clearing clean GETs in <code>0.29 ms</code> at <code>21,786 req/s</code> and clean 1 KB JSON POSTs in <code>0.76 ms</code> at <code>9,566 req/s</code> in our 4-CPU Docker benchmark). Everything below governs the ambiguous requests that cross both gates into the full mathematical pipeline.
       </p>
     </section>
 
-    <!-- PRIMITIVE 1: PEAK-SYNTAX WINDOWING & SHANNON ENTROPY -->
-    <section id="peak-window">
-      <h2>1. Peak-syntax windowing and Shannon entropy</h2>
+    <!-- PRIMITIVE 1: STAGE 1 CANONICALIZATION & TARGETED OOB MARKERS -->
+    <section id="stage1-canon">
+      <h2>1. Stage 1 canonicalization, targeted Unicode markers, and decoy collapse</h2>
       <p>
-        Every compact sequence network faces an immediate geometry limit. FastSyntax’s neural encoder reads at most <strong>96 tokens</strong> per leaf (roughly 150 to 300 characters). If an attacker submits a JSON field containing 420 bytes of polite English followed by a SQL injection at the end, a naive model that only reads the first 160 bytes never sees the exploit at all.
+        Earlier compact designs (including our own earlier prototypes) handled long inputs by slicing out a single "most code-like" 512-byte window before running the neural network. That shortcut always has a distraction flaw: an attacker puts 2 KB of harmless fake code ahead of a quiet shell command, hijacking the spotlight so the real exploit walks past unseen. FastSyntax v13.3 removes single-window slicing completely. Instead, Stage 1 unpacks structured leaves cleanly (JSON, GraphQL, forms, queries, XML, multipart up to 24 KB per leaf) and normalizes evasion tricks in one strictly linear <code>O(N)</code> pass before feeding up to <strong>8,192 tokens</strong> end-to-end into the sequence encoder.
       </p>
       <p>
-        To defeat intra-field padding without running neural layers across thousands of filler bytes, Stage 1 unpacks structured leaves (JSON, forms, queries, XML) and standardizes disguises: decoding nested URL percent-escapes and applying <strong>Unicode NFKC folding</strong> (which converts full-width look-alike characters such as <code>＇</code> and <code>＝</code> back into plain ASCII quotes and equals signs). Whenever a leaf exceeds 160 bytes, a linear scanner slides a <strong>128-byte window</strong> in <strong>32-byte steps</strong>, tallying raw syntax triggers (quotes, angle brackets, semicolons, pipes, two-byte operators like <code>--</code> or <code>..</code>, and core exploit keywords). If the highest-scoring window hits at least <code>18</code>, the scanner snaps a <strong>512-byte slice</strong> starting 16 bytes ahead of the first trigger byte so the suspicious clause lands near token 0.
+        Canonicalizing Unicode text safely turned out to require a delicate split drawn from <strong>Unicode TR39</strong><sup class="ref"><a href="#ref-3">[3]</a></sup>. If a firewall blindly flags every Unicode fold as suspicious, innocent Japanese periods (<code>。</code>, U+3002), curly quotes (<code>“ ” ‘ ’</code>), typographic dashes, and non-breaking spaces trigger waves of false alarms on international users. In v13.3, everyday typographic punctuation folds <strong>silently</strong> to plain ASCII with zero anomaly marker. Pure Cyrillic or CJK words stay untouched as raw UTF-8 bytes.
       </p>
       <p>
-        From that slice, FastSyntax computes <strong>8 independent byte-geometry numbers</strong> (scalars) that describe the shape of the text: normalized length, symbol density, digit ratio, <strong>Shannon entropy</strong><sup class="ref"><a href="#ref-1">[1]</a></sup> (measuring how unpredictable the characters are, in bits per byte), maximum consecutive punctuation run, syntax-class diversity across 7 punctuation groups, and simple structural signatures for auth tokens (like JWTs) or clean prose. Crucially, <strong>zero OWASP CRS regex or rule-bank scores</strong> enter the neural stage (only a narrow syntax guard prevents active SQLi/XSS payloads from lighting up the clean-prose hint). Keeping rule scores out forces the neural network to learn raw syntax geometry instead of memorizing rulebook shortcuts.
+        Suspicious obfuscation gets the opposite treatment. Fullwidth attack operators (such as <code>＇</code>, <code>＜</code>, <code>；</code>), cross-script Cyrillic or Greek homoglyphs embedded directly beside ASCII letters or syntax (like <code>' UNIОN SЕLECT</code>), invisible zero-width joiners (<code>U+200B</code>), bidirectional text overrides (<code>U+202E</code>), invalid UTF-8 bytes, and repeated decoy blocks longer than 384 bytes all emit dedicated <strong>out-of-band token IDs (259 to 263)</strong> right at the edit site. Because those IDs sit outside the raw byte range <code>0..255</code>, literal ASCII text like <code>[TR39_FOLDED]</code> can never spoof a real canonicalization tag.
+      </p>
+      <p>
+        Stage 1 also lowercases ASCII letters (<code>A-Z</code> to <code>a-z</code>) so mixed-case payloads like <code>&lt;ScRiPt&gt;AlErT(1)&lt;/ScRiPt&gt;</code> match compact subwords instead of shattering into single bytes. To avoid throwing away the mixed-case evasion clue, Stage 1 computes a lightweight <strong>case-transition rate</strong> across identifier runs (ignoring ordinary <code>TitleCase</code> initials and <code>ALLCAPS</code> words) and passes it directly into the tree arbiter as feature <code>f28</code>.
       </p>
 
       <div class="math-box">
-        <span class="math-label">Shannon Entropy over the 512-byte peak slice (bits per byte)</span>
-        <pre class="math-pre">H = - sum_{c=0..127} p(c) * log2( p(c) )      where p(c) = count(c) / N
-entropy_scalar = min( 1.0, H / 6.0 )          (4th of 8 scalars, scaled to [0, 1])</pre>
+        <span class="math-label">Stage 1 O(N) normalization rules &amp; case-transition rate (exact v13.rs logic)</span>
+        <pre class="math-pre">Silent fold (0 tags):     U+3002 '。' -> '.', curly quotes -> '/", dashes -> '-', NBSP -> ' '
+Explicit OOB tags:        [REP_COLLAPSED]=259, [TR39_FOLDED]=260, [INVIS_STRIPPED]=261,
+                          [BIDI_CTRL]=262, [BAD_UTF8]=263   (unforgeable by ASCII bytes 0..255)
+Cross-script homoglyph:   Cyrillic/Greek lookalike emits [TR39_FOLDED] ONLY if adjacent to
+                          ASCII alpha/syntax inside the same token (pure Russian stays raw UTF-8)
+Case-transition rate:     transitions(aZ / Za, excluding TitleCase initial) / alpha_pairs</pre>
       </div>
 
       <p>
-        Edit the text below or switch presets to see the literal 128-byte density curve, the snapped 512-byte neural slice, and all 8 geometry scalars update live. Make sure to try the fourth preset, which demonstrates how this heuristic breaks under heavy decoy syntax.
+        Switch across the five presets below or type your own text. This lab runs an exact JavaScript mirror of Rust’s <code>stage1_normalize_stream</code> and <code>compute_case_transition_rate</code>. Compare the Multilingual Benign preset against the Homoglyph SQLi and Literal Tag Spoof presets.
       </p>
 
       <div class="figure-card">
-        <div class="figure-label">Figure 1 · Interactive Window &amp; Entropy Lab</div>
-        <div class="figure-title">How FastSyntax Finds a Hidden Attack Inside a Long Field</div>
+        <div class="figure-label">Figure 1 · Interactive Stage 1 Canonicalization Lab</div>
+        <div class="figure-title">Silent Multilingual Punctuation vs. Targeted Out-of-Band Anomaly Markers</div>
         <div class="figure-desc">
-          Pick a preset or type your own payload below. The top chart plots the exact sliding 128-byte trigger score (red box = naive front-only reader; highlighted band = v12’s snapped slice). The bottom chart plots all 8 byte-geometry scalars live.
+          Blue pills show silent typographic folds (zero anomaly tag). Purple pills show unforgeable out-of-band structural tags (IDs 259..263) inserted directly into the token stream at the edit site.
         </div>
-        <div class="controls" id="fig1-win-presets"></div>
-        <textarea id="fig1-win-input" class="live-input" rows="3" aria-label="Live input field for peak-window and entropy calculation"></textarea>
-        <div class="verdict-banner" id="fig1-win-banner"></div>
-        <div class="svg-stage" id="fig1-win-svg"></div>
-        <div class="svg-stage" id="fig1-geo-svg" style="margin-top:12px"></div>
-        <details class="eng-note">
-          <summary>Implementation details: exact trigger weights and syntax exclusion guards</summary>
-          <p>
-            Implemented in <code>select_peak_512_window</code> and <code>compute_leaf_geo_scalars_with_win</code>. Single syntax bytes (<code>&lt; &gt; ; | ` $ \</code> and non-contraction quotes) add <code>+6</code>, two-byte operators (<code>.. -- /* &lt;! {{ ${ &amp;&amp; ||</code>) add <code>+18</code>, and 8 core keywords add <code>+28</code>. Inside production Rust, the clean-prose and clean-URL scalar (<code>geo[7]</code>) applies narrow syntax-lexer exclusion guards so an exploit appended to a polite sentence or URL never receives a benign prose boost.
-          </p>
-        </details>
+        <div class="controls" id="fig1-stage1-presets"></div>
+        <textarea id="fig1-stage1-input" class="live-input" rows="3" aria-label="Live input for Stage 1 canonicalization"></textarea>
+        <div class="metric-grid" id="fig1-stage1-stats"></div>
+        <div class="verdict-banner" id="fig1-stage1-banner"></div>
+        <div class="tok-strip" id="fig1-stage1-strip"></div>
+        <div class="pill-legend">
+          <span><i class="lg-dot" style="background:#38bdf8"></i>Silent typographic fold</span>
+          <span><i class="lg-dot" style="background:#8b5cf6"></i>Out-of-band marker (ID 259..263)</span>
+          <span><i class="lg-dot" style="background:#64748b"></i>Raw untouched UTF-8 bytes</span>
+          <span><i class="lg-dot" style="background:#334155"></i>Lowercased ASCII run</span>
+        </div>
       </div>
 
       <div class="tradeoff-note">
-        <strong>Design tradeoff:</strong> Peak-syntax windowing is a hand-crafted heuristic sitting in front of the neural network. It caught <strong>99.0%</strong> of 1 KB intra-field padding probes in Suite D, yet when an attacker packs <strong>2 KB of dense decoy syntax</strong> ahead of a quieter shell payload (the fourth preset above), the single spotlight locks onto the decoy block and misses the tail attack. That exact failure mode explains why initial v12 dropped to <strong>61.0%</strong> recall on Suite E’s 2 KB intra-field padding test. In <a href="#anti-distraction">Section 8</a>, we keep this zero-allocation fast path strictly for short fields (<code>&lt;= 384 B</code>) and replace the single spotlight on longer fields with repetition collapse plus single-pass local TCN pooling, lifting Suite E 2 KB padding to <strong>85.0%</strong> and reaching <strong>92.7% to 92.9%</strong> on an untouched cold-blind holdout with <strong>zero extra model bytes</strong>.
+        <strong>Design tradeoff:</strong> Targeted TR39 folding pushed Blind Holdout G Unicode TR39/BiDi recall to <strong>99.0%</strong> while holding unseen multilingual benign traffic to <strong>1.0%</strong> false alarms. However, Stage 1 deliberately declines to speculatively Base64-decode arbitrary opaque strings. Skipping speculative decoding avoids inspecting harmless JWTs, OAuth state tokens, and CSRF cookies, but trades away recall on Base64-wrapped payloads: FastSyntax v13.3 catches <strong>30.2%</strong> on Wallarm GoTestWAF’s <code>Base64Flat</code> slice, whereas Alderson v3.0.0’s pipeline reaches <strong>81.7%</strong>.
       </div>
     </section>
 
-    <!-- PRIMITIVE 2: SUBWORD TOKENIZATION & CHANNEL EMBEDDINGS -->
+    <!-- PRIMITIVE 2: 1,024-TOKEN HYBRID BYTE-LEVEL BPE & FACTORIZED EMBEDDINGS -->
     <section id="subword-tokenizer">
-      <h2>2. Greedy subword tokenization and embedding addition</h2>
+      <h2>2. 1,024-token hybrid byte-level BPE and factorized embeddings</h2>
       <p>
-        Before a neural network can process text, characters must become integer IDs, and each ID must look up a small row of numbers called an <strong>embedding vector</strong>. Large language models use vocabularies of 50,000 to 100,000 subwords<sup class="ref"><a href="#ref-4">[4]</a></sup>. At 48 numbers per token, a 50,000-word embedding table would consume 2.4 MB even in INT8 (9.6 MB in FP32), blowing past our 150 KB budget. On the other hand, feeding single bytes wastes sequence length: a short attack like <code>javascript:alert(1)</code> takes 19 separate steps.
+        Before a neural network can inspect a leaf, the Stage 1 symbol stream becomes integer token IDs, and each ID looks up an embedding vector in <code>R^48</code>. Standard language models use vocabularies of 50,000+ subwords<sup class="ref"><a href="#ref-4">[4]</a></sup>, which require megabytes of memory. Earlier compact prototypes went to the other extreme (256 subwords plus a single catch-all non-ASCII bucket), which made the network blind to UTF-8 scripts and wasted precious slots on training-corpus boilerplate.
       </p>
       <p>
-        FastSyntax v12 splits the difference with a tiny vocabulary of exactly <strong>384 symbols</strong>: token <code>0</code> is padding, token <code>1</code> collapses consecutive non-ASCII UTF-8 bytes so international characters can never collide with (or alias) ASCII syntax bytes, tokens <code>2..127</code> cover lowercase ASCII bytes, and tokens <code>128..383</code> store <strong>256 learned multi-byte subwords</strong> (such as <code>alert(</code>, <code>../../</code>, <code>/etc/</code>, <code>$(echo</code>, and benign documentation fragments). Encoding runs in a single greedy longest-match pass over first-byte buckets in roughly one microsecond.
+        FastSyntax v13.3 uses a structured <strong>1,024-symbol hybrid byte-level BPE vocabulary</strong> partitioned into four exact ranges:
       </p>
       <p>
-        Location matters just as much as spelling. Semicolons and equals signs look suspicious inside a JSON username, yet appear routinely inside an HTTP <code>Cookie</code> header. Rather than maintaining four separate models, FastSyntax adds a learned <strong>channel embedding</strong> (one of four transport-invariant slots: path, header/cookie, JSON key, or parameter value) onto every token’s vector. Each 48-number row takes 48 INT8 bytes plus a 4-byte scale (52 bytes/row, explained in Section 5), giving <code>384 × 52 = 19,968 B (19.50 KB)</code> for tokens and <code>4 × 52 = 208 B (0.20 KB)</code> for channels.
+        <strong>IDs 0..255</strong> hold all 256 raw byte fallbacks, giving guaranteed zero-collision coverage of every ASCII and raw UTF-8 byte. <strong>IDs 256..263</strong> hold the 8 out-of-band Stage 1 tags (<code>[PAD]</code>, <code>[BOS]</code>, <code>[EOS]</code>, and the 5 anomaly markers). <strong>IDs 264..359</strong> reserve <strong>96 pinned security primitives</strong> (such as <code>../</code>, <code>$(</code>, <code>{{</code>, <code>${</code>, <code>&lt;script</code>, <code>onerror</code>, <code>&lt;!--#</code>, <code>)(|</code>, and <code>__schema</code>) so rare exploits never shatter into single characters. Finally, <strong>IDs 360..1023</strong> store <strong>664 stratified BPE merges</strong> learned from a stratified mix of benign web traffic, synthetic API/telemetry fixtures, and attacks (with bulk documentation boilerplate stripped). At runtime, those 760 multi-byte entries pack into 256 first-byte longest-match buckets (<strong>3,462 B = 3.38 KB</strong> as native <code>U8</code> tensors), keeping tokenization strictly <code>O(N)</code> with no iterative BPE merge loops.
+      </p>
+      <p>
+        Expanding the vocabulary to 1,024 tokens introduces a storage catch: a direct <code>1,024 × 48</code> INT8 embedding table would eat ~51 KB on its own. FastSyntax v13.3 sidesteps that cost with a <strong>factorized embedding</strong>: on disk, it stores a narrow <code>1,024 × 24</code> INT8 lookup table (<code>26,624 B</code>) plus a compact <code>24 → 48</code> projection matrix (<code>1,344 B</code>), saving roughly 22 KB. Once at process startup, Rust multiplies those two matrices once to pre-expand the <code>[1,024 × 48]</code> lookup table in L2 cache so runtime lookup is <code>O(1)</code> with zero per-token matrix multiplication. Adding one of four learned <strong>channel embeddings</strong> (<code>200 B</code>) tells the encoder whether the leaf arrived in a URL path, header/cookie, or parameter value (plus one reserved slot).
       </p>
 
       <div class="math-box">
-        <span class="math-label">Initial 48-dimensional vector at token position t</span>
-        <pre class="math-pre">x_t^(0) = E_tok[ token_id(t) ] + E_chan[ channel_id ]     in R^48
-E_tok:  384 rows x (48 INT8 + 4 B scale) = 19,968 B (19.50 KB)
-E_chan:   4 rows x (48 INT8 + 4 B scale) =    208 B ( 0.20 KB)</pre>
+        <span class="math-label">Factorized embedding lookup + channel addition (28,168 B = 27.51 KB on disk)</span>
+        <pre class="math-pre">Load time:  E_expanded[id] = W_proj * E_tok[id] + b_proj    (1,024 x 24 -> 1,024 x 48)
+Runtime:    x_t^(0)        = E_expanded[ token_id(t) ] + E_chan[ channel_id ]   in R^48
+Disk cost:  E_tok (26,624 B) + W_proj (1,344 B) + E_chan (200 B) = 28,168 B (27.51 KB)</pre>
       </div>
 
       <p>
-        Try typing any URL, exploit fragment, or international address below. This lab loads the <strong>actual 256 subwords</strong> extracted directly from <code>checkbit-syntax-v12.cbsx</code> so you can watch how the real tokenizer compresses attacks and collapses UTF-8 bytes.
+        Try the presets or type any query, GraphQL probe, or international string below. This lab loads all <strong>760 genuine multi-byte entries</strong> extracted directly from <code>fastsyntax-v13.3.safetensors</code> so you can watch pinned security primitives, learned BPE merges, Stage 1 tags, and raw byte fallbacks work together.
       </p>
 
       <div class="figure-card">
-        <div class="figure-label">Figure 2 · Live Real-Subword Tokenizer (384-Token Vocab)</div>
-        <div class="figure-title">Watch Raw Bytes Compress Into Learned Subwords and Channel Vectors</div>
+        <div class="figure-label">Figure 2 · Live 1,024-Token Hybrid Byte-Level BPE Lab</div>
+        <div class="figure-title">Watch Raw Bytes Compress Into Pinned Exploits, BPE Merges, and OOB Tags</div>
         <div class="figure-desc">
-          Green pills matched one of the real 256 learned subwords (IDs 128..383). Dark slate pills fell back to single ASCII bytes (2..127). Purple pills collapsed multi-byte UTF-8 sequences cleanly into token ID 1.
+          Amber pills hit one of the 96 pinned security primitives (IDs 264..359). Green pills hit one of the 664 stratified BPE merges (IDs 360..1023). Purple pills are Stage 1 out-of-band markers (259..263). Slate pills fall back cleanly to raw bytes (0..255). Hover any pill for its exact token ID.
         </div>
         <div class="controls" id="fig2-tok-presets"></div>
-        <input id="fig2-tok-input" class="live-input" type="text" aria-label="Live input string for FastSyntax subword tokenizer" />
+        <input id="fig2-tok-input" class="live-input" type="text" aria-label="Live input string for v13.3 1,024-BPE tokenizer" />
         <div class="controls" id="fig2-chan-pills"></div>
         <div class="metric-grid" id="fig2-tok-stats"></div>
         <div class="tok-strip" id="fig2-tok-strip"></div>
+        <div class="pill-legend">
+          <span><i class="lg-dot" style="background:#f59e0b"></i>Pinned security primitive (264..359)</span>
+          <span><i class="lg-dot" style="background:#10b981"></i>Stratified BPE merge (360..1023)</span>
+          <span><i class="lg-dot" style="background:#8b5cf6"></i>Stage-1 OOB marker (259..263)</span>
+          <span><i class="lg-dot" style="background:#475569"></i>Raw byte fallback (0..255)</span>
+        </div>
         <details class="eng-note">
-          <summary>Why v12 shrunk channel embeddings from 10 slots down to 4</summary>
+          <summary>Why greedy longest-match stays within ±0.02 bytes/token of iterative BPE</summary>
           <p>
-            Earlier versions allocated 10 distinct channel embedding rows (separating GET queries, JSON bodies, forms, XML, and multipart). That inadvertently taught the model transport framing shortcuts (treating JSON differently from form-encoded payloads) and left unused rows wasting bytes. FastSyntax v12 collapses all value carriers into one unified <code>param_value</code> slot (channel 3), leaving exactly 4 active rows (<code>208 bytes</code>) with zero dead capacity.
+            Iterative BPE applies merge pairs in rank order across repeated passes over a string. Exporting the same 760 multi-byte entries into first-byte buckets sorted longest-first lets Rust scan the Stage 1 symbol stream in a single forward pass with zero heap churn on short leaves, achieving nearly identical compression (~1.6 to 2.1 bytes per token on English prose, JSON, and HTML) so an 8,192-token budget covers roughly 12 to 17 KB uncollapsed in one pass.
           </p>
         </details>
       </div>
 
       <div class="tradeoff-note">
-        <strong>Design tradeoff:</strong> A 256-subword table learned from training frequencies inevitably reflects its training mix. Try the "Rust Docs" preset above: you will notice learned subwords like <code>```rus</code> and <code>ch0</code> inherited from our Apache-2.0 documentation corpus, while rarer exploit keywords still split into single characters. Likewise, collapsing every byte <code>&gt;= 0x80</code> into token ID <code>1</code> prevents multibyte collisions, yet makes the neural network blind to differences between non-ASCII scripts unless Stage 1 Unicode NFKC folding normalizes look-alike punctuation first.
+        <strong>Design tradeoff:</strong> A 1,024-token vocabulary fits comfortably under 31 KB (table plus factorized embeddings), yet dense non-English UTF-8 text and rare random punctuation still drop toward 1.0 to 1.5 bytes per token. On uncollapsed leaves past ~14 to 17 KB (exceeding the shared 8,192-token per-request cap), v13.3 falls back to scoring the prefix up to the token cap plus a dedicated 1,024-token tail slice. Also note one candid vocabulary detail visible directly in <code>model_anatomy.json</code>: a handful of synthetic fixture strings (such as <code>.example.org/v2/</code> and <code>checkbit</code>) still appear in the lower-frequency BPE tail. They do not bias request verdicts (the URL-path shortcut audit sits at exactly <code>0.5000</code> ROC-AUC), and they are slated for vocabulary hygiene in the next retrain.
       </div>
     </section>
 
-    <!-- PRIMITIVE 3: DILATED CAUSAL CONVOLUTIONS (GLU-TCN) -->
+    <!-- PRIMITIVE 3: SYMMETRIC DEPTHWISE-SEPARABLE 1D GLU-TCN -->
     <section id="dilated-tcn">
-      <h2>3. Dilated causal convolutions: long sight in linear time</h2>
+      <h2>3. Symmetric depthwise-separable 1D GLU-TCN: 161-token bidirectional sight</h2>
       <p>
-        Now comes the core engine of the neural network. Once a leaf becomes a sequence of up to 96 token vectors (each 48 numbers wide), the network needs to connect distant clues: for instance, noticing that an opening single quote <code>'</code> near token 1 links to <code>UNION SELECT</code> 25 tokens later.
+        Once a leaf becomes a sequence of up to 8,192 vectors in <code>R^48</code>, the backbone needs to link nearby and distant syntax clues in strictly linear <code>O(T)</code> time. Full Transformer self-attention scales quadratically (<code>O(T^2)</code>) and breaks latency budgets on multi-kilobyte fields. FastSyntax uses a 4-block <strong>Symmetric Depthwise-Separable 1D Gated Linear Unit Temporal Convolutional Network (DS-GLU-TCN)</strong><sup class="ref"><a href="#ref-5">[5]</a></sup><sup class="ref"><a href="#ref-6">[6]</a></sup><sup class="ref"><a href="#ref-7">[7]</a></sup>.
       </p>
       <p>
-        A modern Transformer compares every token against every other token via self-attention. That works well on GPUs, yet its compute grows quadratically with length (<code>O(T^2)</code>) and needs megabytes of projection weights. A classic Recurrent Neural Network (RNN) steps through one token at a time, which blocks modern CPU <strong>SIMD</strong> (single-instruction parallel vector math). FastSyntax uses a third classical primitive: a <strong>Dilated Causal 1D Temporal Convolutional Network (TCN)</strong><sup class="ref"><a href="#ref-5">[5]</a></sup><sup class="ref"><a href="#ref-7">[7]</a></sup>.
+        Notice one key architectural shift from autoregressive audio models like WaveNet. A firewall inspects a complete extracted leaf, not a live audio stream where the future is unknown. Making the 5-tap temporal filter <strong>symmetric</strong> (reading centered taps <code>t - 2d, t - d, t, t + d, t + 2d</code> instead of past-only causal taps) lets a tiny payload like <code>`id`</code> see both its opening and closing delimiters at the exact same position, while preventing loud decoy tokens on the left from skewing causal state asymmetrically.
       </p>
       <p>
-        Each block splits the math into two fast stages. First, a <strong>depthwise</strong> convolution slides a 5-tap filter across time independently inside each of the 48 channels. It is <strong>causal</strong>, meaning position <code>t</code> only reads itself and earlier tokens (never looking ahead). Second, a <strong>pointwise</strong> (<code>1×1</code>) layer mixes information across all 48 channels at each position.
+        Expanding the dilation schedule by factors of 3 across four blocks (<strong><code>d = [1, 3, 9, 27]</code></strong> with kernel width <code>K = 5</code>) hits a mathematical sweet spot. Because every step jump satisfies <code>ratio 3 &lt;= K = 5</code>, there are <strong>zero gridding holes</strong> anywhere inside the receptive field. Centered reach extends <code>2 × (1 + 3 + 9 + 27) = 80</code> tokens to the left and <code>80</code> tokens to the right, yielding a <strong>161-token bidirectional receptive field</strong> (~300 to 450 characters) around every single position.
       </p>
       <p>
-        Here is the key trick. If three blocks all step by 1 token at a time (<code>d = 1, 1, 1</code>), position <code>t</code> only reaches <strong>13 tokens</strong> back. By expanding the step gap (the <strong>dilation factor</strong> <code>d</code>) exponentially across the three blocks (<code>d = 1</code>, then <code>d = 3</code>, then <code>d = 9</code>), a 5-tap filter reads <code>t, t-d, t-2d, t-3d, t-4d</code>. The exact <strong>receptive field</strong> (total input span visible to one output token) jumps fourfold from 13 tokens to <strong>53 tokens</strong> (roughly 140 to 180 characters) with zero extra parameters.
+        Inside each block, factoring the layer into a 5-tap <strong>depthwise</strong> convolution (<code>48 × 5</code>) followed by two <strong>pointwise</strong> <code>1×1</code> INT8 projections (a <code>96 × 48</code> <strong>Gated Linear Unit</strong> <code>a ⊙ σ(b)</code><sup class="ref"><a href="#ref-6">[6]</a></sup> that acts as a learned dimmer switch silencing harmless filler, plus a <code>48 × 48</code> residual projection) cuts weights and multiply-adds by over <strong>3.3×</strong> compared to a dense <code>K = 5</code> GLU layer. All four blocks occupy just <strong>31,680 bytes (30.94 KB)</strong>.
       </p>
 
       <div class="math-box">
-        <span class="math-label">Depthwise causal dilated convolution &amp; exact receptive field formula</span>
-        <pre class="math-pre">y[t, c] = b[c] + sum_{k=0..4}  W_dw[c, k] * x[t - k * d, c]
-Receptive Field (RF) = 1 + (K - 1) * (d1 + d2 + d3)
-                     = 1 + 4 * (1 + 3 + 9) = 53 tokens</pre>
+        <span class="math-label">Centered symmetric depthwise-separable GLU block &amp; exact receptive field</span>
+        <pre class="math-pre">Depthwise:   y[t, c] = b_dw[c] + sum_{k=-2..+2} W_dw[c, k] * x[t + k*d, c]
+GLU + Skip:  [a_t || b_t] = W_glu * y_t
+             x_t^(l) = x_t^(l-1) + W_proj * (a_t * σ(b_t))
+Span (RF):   1 + (K - 1) * (1 + 3 + 9 + 27) = 161 tokens (+/- 80 each side)
+Zero holes:  dilation step ratio 3 &lt;= kernel K = 5 at every block</pre>
       </div>
 
       <p>
-        Break it first, then fix it. Figure 3 opens in <strong>Naive Undilated</strong> mode (<code>d = 1, 1, 1</code>): notice that token 36 (the end of <code>SELECT</code>) is completely blind to the quote breakout at token 1 across 18 filler characters. Click <strong>FastSyntax Dilated</strong> above the chart to switch to <code>d = 1, 3, 9</code> and watch the causal tree bridge the gap instantly. You can also click any cyan-ringed circle in the top row to move token <code>t</code>.
+        Break it first, then fix it. Figure 3 opens in <strong>Naive Undilated</strong> mode (<code>d = [1, 1, 1, 1]</code>, RF = 17): sitting right on the buried <code>`id`</code> needle at token 30, the network is completely blind to both the opening single quote on the left (token 3) and the trailing shell chain on the right (token 57). Click <strong>v13.3 Symmetric [1, 3, 9, 27]</strong> to watch Block 4’s amber <code>d = 27</code> fan connect directly to both sides (<code>30 ± 27 = {3, 57}</code>) right on load. You can also drag the slider or click any circle in Block 4.
       </p>
 
       <div class="figure-card">
         <div class="figure-header-row">
           <div>
-            <div class="figure-label">Figure 3 · Interactive Receptive Field Tree</div>
-            <div class="figure-title">Why Exponential Dilations [1, 3, 9] See 4× Further With Zero Extra Weights</div>
+            <div class="figure-label">Figure 3 · Bidirectional Receptive Field Tree</div>
+            <div class="figure-title">Why Centered Dilations [1, 3, 9, 27] Reach 161 Tokens With Zero Holes</div>
           </div>
           <div class="segmented" id="fig3-rf-toggle"></div>
         </div>
         <div class="figure-desc">
-          Drag the slider or click any circle in the top row (Block 3 output) to trace every input token that feeds into that position. Start in undilated mode to see it lose the opening quote, then toggle to FastSyntax’s dilated schedule.
+          Drag the slider or click any circle in the top row (Block 4) to trace every input token feeding that position. Start in undilated mode to watch both outer delimiters vanish, then switch to v13.3’s symmetric [1, 3, 9, 27] schedule.
         </div>
         <div class="slider-row">
           <label for="fig3-rf-slider">Inspect output position:</label>
-          <input id="fig3-rf-slider" type="range" min="0" max="42" step="1" value="36" />
-          <span class="slider-val" id="fig3-rf-val">token t = 36</span>
+          <input id="fig3-rf-slider" type="range" min="0" max="60" step="1" value="30" />
+          <span class="slider-val" id="fig3-rf-val">token t = 30</span>
         </div>
         <div class="verdict-banner" id="fig3-rf-banner"></div>
         <div class="svg-stage" id="fig3-rf-svg"></div>
         <details class="eng-note">
-          <summary>Why depthwise + pointwise separable blocks keep all three layers inside 25.5 KB</summary>
+          <summary>Linear O(T) scaling up to 8,192 tokens with 4-token tiled INT8 SIMD</summary>
           <p>
-            A dense 1D convolution of width <code>k=5</code> mapping 48 channels to 96 channels would need <code>5 × 48 × 96 = 23,040</code> weights per block (69,120 across 3 blocks). Factoring each block into a depthwise temporal filter (<code>48 × 5 = 240</code> weights) plus two pointwise <code>1×1</code> matrices (<code>96 × 48</code> for the gate and <code>48 × 48</code> for the residual projection, unrolled in 4-wide SIMD accumulators via <code>dot48</code>) shrinks all three blocks to <strong>26,064 bytes (25.45 KB)</strong> in INT8.
+            Running four depthwise-separable blocks across 48 channels scales cleanly linearly at roughly <code>0.43 µs/token</code> on Apple M4 ARMv8.2 <code>dotprod</code> (<code>vdotq_s32</code>), completing a full 8,192-token pass in roughly <code>3.5 ms</code> (and pairing with an exact shifted-<code>u8</code> AVX2 kernel via <code>_mm256_maddubs_epi16</code> on x86_64 servers). Across multiple fields in one HTTP request, v13.3 enforces a shared <strong>8,192-token per-request rollover cap</strong> so unused tokens from short fields roll over to long ones while bounding worst-case CPU work on 4×4 KB JSON floods.
           </p>
         </details>
       </div>
 
       <div class="tradeoff-note">
-        <strong>Design tradeoff:</strong> A fixed 53-token causal horizon gives strict <code>O(T)</code> linear speed, yet it cannot perform whole-document reasoning the way a full-attention Transformer can. Two subtle attack fragments separated by 70 tokens of normal text inside the same field never meet inside a single TCN neuron (relying instead on global pooling or Stage 2 parsers to catch at least one fragment).
+        <strong>Design tradeoff:</strong> Scanning full multi-kilobyte documents end-to-end eliminates single-window distraction, yet costs real linear CPU work on large fields: on Blind Holdout G (6 KB to 14 KB documents), FastSyntax v13.3 runs at <strong>7.25 ms</strong> p50 versus <strong>1.35 ms</strong> p50 for Alderson v3.0.0’s fast two-stage prefilter cascade. Furthermore, two subtle syntax fragments separated by more than 161 tokens inside one leaf never meet inside a single TCN neuron (relying on the MIL aggregator or all-leaf Stage 2 parsers).
       </div>
     </section>
 
-    <!-- PRIMITIVE 4: GLU GATES + DUAL POOLING -->
-    <section id="glu-and-pooling">
-      <h2>4. Gated Linear Units and dual pooling against prose camouflage</h2>
+    <!-- PRIMITIVE 4: BOUNDED FiLM GENRE CONDITIONING + DUAL-SCALE MIL + DAMPED ACTIVE LSE -->
+    <section id="film-and-mil">
+      <h2>4. Bounded FiLM genre conditioning, dual-scale MIL, and damped LogSumExp</h2>
       <p>
-        Inside each TCN block, the pointwise layer produces two 48-number halves for every token: a candidate signal <strong>a</strong> and a gate control <strong>b</strong>. Rather than using a plain ReLU cutoff, FastSyntax multiplies the signal by the logistic <strong>sigmoid</strong> of the gate (<code>σ(b) = 1 / (1 + e^-b)</code>, which squashes any number smoothly into <code>(0, 1)</code>)<sup class="ref"><a href="#ref-6">[6]</a></sup>. That <strong>Gated Linear Unit (GLU)</strong> acts like a learned dimmer switch: negative gate values push <code>σ(b)</code> near zero to silence harmless filler, while positive gate values pass syntax features through. Adding a residual skip connection (<code>x_new = x_old + W2 * g</code>) lets gradients flow cleanly across all three blocks during training.
+        After Block 4 finishes, we hold a sequence tensor <code>H ∈ R^{T × 48}</code> spanning up to 8,192 tokens. Now the model confronts two opposing security demands at the exact same time:
       </p>
       <p>
-        After Block 3 finishes, we still have a grid of up to <code>96 × 48</code> numbers (one vector per token). To score the whole leaf, we have to collapse time down to one fixed-size vector. Notice what happens if you take a simple <strong>average</strong> across all tokens: an attacker can put <code>1' OR 1=1--</code> followed by 60 words of polite customer-support prose, diluting the average signal right below zero!
+        First, catching a tiny 4-byte command injection like <code>`id`</code> buried inside 10 KB of unique English prose demands tiny local windows so the needle is not washed out by surrounding text. Second, allowing a 6 KB HTML marketing email or an 8 KB server access log requires understanding global document context so ordinary <code>&lt;div&gt;</code> tags and log lines do not trigger false alarms. A single global pool cannot solve both cleanly.
       </p>
       <p>
-        FastSyntax solves prose camouflage by concatenating <strong>two pooling operations</strong> alongside our 8 byte-geometry scalars into a 104-number vector (<code>48 + 48 + 8</code>). First, <strong>Softmax Attention Pooling</strong> assigns every token an exponential weight <code>α_t</code> so the model captures overall context (such as natural English prose). Second, <strong>Global Max Pooling</strong> takes the single highest activation across time for each channel, guaranteeing that a 3-token exploit cannot be diluted even by 80 trailing words (where even softmax attention slowly leaks ~17% of its weight into the denominator).
+        FastSyntax v13.3 splits the head into three coordinated views in one pass (<strong>10,400 B = 10.16 KB</strong> for genre, FiLM, and MIL tensors, plus 32 B of LSE constants). First, a masked global mean <code>g = mean(H)</code> predicts a <strong>6-class document genre distribution</strong> (<code>prose</code>, <code>html</code>, <code>access_log</code>, <code>json_config</code>, <code>markdown</code>, <code>short_param_or_path</code>) and feeds a <strong>Feature-wise Linear Modulation (FiLM)</strong> generator<sup class="ref"><a href="#ref-8">[8]</a></sup>. Crucially, v13.3 applies a <strong>bounded FiLM gate</strong>: gain is strictly constrained to <code>1 + 0.5 · tanh(γ(g)) ∈ [0.5, 1.5]</code> and shift to <code>0.5 · tanh(β(g)) ∈ [-0.5, +0.5]</code>. Bounding the gain is an adversarial security guardrail. If a gate were unbounded (like a plain sigmoid), an attacker could wrap an exploit inside 6 KB of harmless HTML to drive the gate near zero and silence the attack span. Keeping gain at or above <code>0.5×</code> lets HTML context dampen harmless tags while preserving strong local exploit spikes.
       </p>
       <p>
-        Finally, a compact two-layer neural classifier (an <strong>MLP head</strong> using the smooth <strong>SiLU</strong> activation <code>x · σ(x)</code>) maps those 104 numbers through 96 hidden units to <strong>12 raw unbounded scores called logits</strong>: 1 overall attack logit, <strong>4 benign-morphology logits</strong> (technical prose, browser telemetry, auth token/cookie, structured API), and <strong>7 attack-family logits</strong> (SQLi, XSS, traversal, command injection, template/EL, SSRF/XXE, and NoSQL/GraphQL/redirect). Play with both mechanisms below.
+        Second, a <strong>Dual-Scale Multiple-Instance Learning (MIL) head</strong><sup class="ref"><a href="#ref-9">[9]</a></sup> max-pools <code>H</code> at two complementary resolutions: <strong>16-token micro-spans</strong> (stride 8) so a 4-byte needle dominates its window, and <strong>64-token meso-spans</strong> (stride 32) for multi-clause SQLi, chained XSS, and template expressions. Each span is modulated by the bounded FiLM parameters and scored through a tiny SiLU MLP.
+      </p>
+      <p>
+        Third, aggregating scores across hundreds of overlapping spans introduces a multiple-testing hazard: a long noisy benign document gets hundreds of chances to produce a lucky spike, whereas a naive fixed penalty like <code>-0.55 · ln(M)</code> lets attackers pad plain prose to earn a free score discount. FastSyntax v13.3 replaces hand-tuned penalties with a smooth, differentiable <strong>Damped Active LogSumExp</strong> aggregator trained end-to-end across lengths from 16 B to 16 KB. It estimates an effective active-span count <code>M_eff = 1 + Σ σ((z_i - c) / s)</code> that ignores inert plain-prose spans while gently damping genuinely noisy syntax spans. Interestingly, during end-to-end training under box guardrails, both micro and meso heads converged cleanly to their boundary values: sharp peak temperature <code>τ = 0.35</code>, firm active damping <code>β = 0.70</code>, activation onset <code>c = 0.25</code>, and smooth slope <code>s = 1.00</code>.
       </p>
 
       <div class="math-box">
-        <span class="math-label">GLU gating, Softmax Attention, Global Max, and MLP Head</span>
-        <pre class="math-pre">Sigmoid:     σ(b) = 1 / (1 + exp(-b)),     SiLU(x) = x * σ(x)
-GLU Block:   g_t = a_t * σ(b_t),           x_t^(l) = x_t^(l-1) + W2 * g_t
-Attention:   α_t = exp(w_a · x_t + b_a) / sum_j exp(w_a · x_j + b_a)
-             h_attn = sum_t α_t * x_t      (captures context &amp; prose morphology)
-Global Max:  h_max[c] = max_{t=0..T-1} x_t[c]   (strictly immune to trailing filler)
-MLP Head:    logits[12] = W_fc2 * SiLU( W_fc1 * [h_attn || h_max || geo[8]] )</pre>
+        <span class="math-label">Bounded FiLM + Dual-Scale MIL + Damped Active LogSumExp (exact v13.rs math)</span>
+        <pre class="math-pre">Context:       g = (1 / T) * sum_{t=0..T-1} H_t
+Bounded FiLM:  gain  = 1 + 0.5 * tanh(W_γ g + b_γ)  in [0.5, 1.5]
+               shift = 0.5 * tanh(W_β g + b_β)      in [-0.5, +0.5]
+Span score:    z_i = MLP( gain ⊙ MaxPool(H_span_i) + shift )
+               micro: w=16, stride=8  |  meso: w=64, stride=32
+Active LSE:    M_eff = 1 + sum_i σ((z_i - c) / s)   (τ=0.35, β=0.70, c=0.25, s=1)
+               z_agg = τ * log( sum_i exp(z_i / τ) ) - β * ln(M_eff)
+Leaf logit:    leaf_logit = 0.5 * logaddexp( 2 * z_micro, 2 * z_meso )</pre>
       </div>
 
+      <p>
+        Explore both mechanisms below. Note that Figure 4 is an <strong>illustrative logit simulation</strong> using the real extracted v13.3 LSE constants (<code>τ=0.35, β=0.70, c=0.25, s=1.00</code>) to isolate how bounded FiLM prevents context-silencing evasion (Panel A) and how Dual-Scale Active LSE holds up across 14 KB fields compared to global averaging and naive fixed Bonferroni damping (Panel B).
+      </p>
+
       <div class="figure-card">
-        <div class="figure-label">Figure 4 · Inside the GLU Gate &amp; Dual Pooling</div>
-        <div class="figure-title">How Multiplicative Gates Quiet Noise and Max + Attention Beat Prose Camouflage</div>
+        <div class="figure-label">Figure 4 · Bounded FiLM &amp; Dual-Scale MIL Lab <span class="sim-badge">Illustrative Simulation</span></div>
+        <div class="figure-title">How Bounded Context Stops Silencing Attacks While Active LSE Defeats Padding</div>
         <div class="figure-desc">
-          Left: adjust signal <code>a</code> and gate logit <code>b</code> to see <code>a · σ(b)</code> act like a continuous dimmer. Right: append up to 80 harmless English words behind a 3-token SQL attack and watch naive Average Pooling collapse while Max stays flat and Softmax Attention stays concentrated on the exploit.
+          Illustrative logit simulation anchored to v13.3’s exact extracted LSE parameters (<code>τ=0.35, β=0.70, c=0.25, s=1.00</code>). Left: compare an unbounded sigmoid gate against v13.3’s bounded <code>[0.5, 1.5]</code> FiLM gate. Right: grow field length to 14 KB across three payload regimes.
         </div>
+        <div class="verdict-banner" id="fig4-banner"></div>
         <div class="split-grid">
           <div class="subpanel">
-            <div class="subpanel-title">A. Gated Linear Unit: out = a · σ(b)</div>
-            <div class="subpanel-hint">Negative b closes the gate; positive b passes signal a through.</div>
-            <div class="slider-row">
-              <label for="fig4-glu-a">Signal a:</label>
-              <input id="fig4-glu-a" type="range" min="-3.5" max="3.5" step="0.1" value="2.4" />
-              <span class="slider-val" id="fig4-glu-a-val">a = 2.4</span>
-            </div>
-            <div class="slider-row">
-              <label for="fig4-glu-b">Gate b:</label>
-              <input id="fig4-glu-b" type="range" min="-5.5" max="5.5" step="0.1" value="1.5" />
-              <span class="slider-val" id="fig4-glu-b-val">b = 1.5</span>
-            </div>
-            <div class="svg-stage" id="fig4-glu-svg"></div>
+            <div class="subpanel-title">A. Bounded FiLM [0.5, 1.5] vs. Unbounded Gate</div>
+            <div class="subpanel-hint">1D scalar proxy of FiLM gain/shift illustrating why gain never collapses to 0 inside HTML/logs.</div>
+            <div class="controls" id="fig4-film-genre" style="margin-bottom:8px"></div>
+            <div class="segmented" id="fig4-film-content" style="margin-bottom:10px"></div>
+            <div class="svg-stage" id="fig4-film-svg"></div>
           </div>
           <div class="subpanel">
-            <div class="subpanel-title">B. Attack + Trailing Polite Prose Dilution</div>
-            <div class="subpanel-hint">3 exploit tokens followed by N harmless English words.</div>
-            <div class="slider-row">
-              <label for="fig4-prose-slider">Trailing prose:</label>
-              <input id="fig4-prose-slider" type="range" min="0" max="80" step="2" value="36" />
-              <span class="slider-val" id="fig4-prose-val">36 decoy words</span>
+            <div class="subpanel-title">B. Dual-Scale Active LSE Across Haystack Length</div>
+            <div class="subpanel-hint">Illustrative span profile across 0.2 KB to 14 KB (up to 8,192 tokens).</div>
+            <div class="controls" id="fig4-mil-scenario" style="margin-bottom:8px"></div>
+            <div class="slider-row" style="margin-bottom:8px">
+              <label for="fig4-haystack-slider">Field size:</label>
+              <input id="fig4-haystack-slider" type="range" min="0.2" max="14.0" step="0.2" value="8.0" />
+              <span class="slider-val" id="fig4-haystack-val">8.0 KB</span>
             </div>
-            <div class="svg-stage" id="fig4-pool-svg"></div>
+            <div class="svg-stage" id="fig4-mil-svg"></div>
           </div>
         </div>
       </div>
 
       <div class="tradeoff-note">
-        <strong>Design tradeoff:</strong> Global Max Pooling is deliberately hair-trigger. While it stops attackers from hiding a 3-token breakout behind polite prose, it also means a single sharp code snippet quoted inside a benign technical document (like an OWASP cheat sheet showing an example <code>UNION SELECT</code> query) still fires the max-pool channels loudly. That tension between prose camouflage defense and security-documentation false alarms is built into any max-pooled detector.
+        <strong>Design tradeoff:</strong> Bounded FiLM + Dual-Scale MIL dropped Blind Holdout G false alarms to <strong>0.0%</strong> on unseen 6 KB raw HTML emails, 14 KB prose, and 4×4 KB JSON configs while catching buried needles cleanly. Yet genre generalization still depends on training diversity: unseen plain-text server access-log formats tripped <strong>32.0%</strong> false alarms on Blind Holdout G’s <code>ben_access_log_8kb</code> at <code>block_th = 0.720</code> (versus 0.0% for Alderson v3.0.0), and tricky SQL/XSS-adjacent prose in GoTestWAF’s <code>false-pos/texts.yml</code> hit <strong>14.9%</strong> FPR (21/141).
       </div>
     </section>
 
     <!-- PRIMITIVE 5: SYMMETRIC PER-CHANNEL INT8 QUANTIZATION -->
     <section id="int8-quantization">
-      <h2>5. Symmetric per-channel INT8 quantization: shrinking 4× with 0.00002 drift</h2>
+      <h2>5. Symmetric per-channel INT8 quantization: 3.7× smaller with r = 0.99997</h2>
       <p>
-        In standard 32-bit floating point (<code>FP32</code>), our 51,949 neural parameters would occupy <code>207,796 bytes (202.9 KB)</code>, already blowing past our 150 KB bundle limit before adding a single decision tree. To fit inside L2 cache, we compress every weight matrix down to <strong>signed 8-bit integers</strong> (<code>INT8</code>, ranging from <code>-127</code> to <code>+127</code>), shrinking the neural encoder nearly fourfold from 202.9 KB down to <strong>58,436 bytes (57.07 KB)</strong>.
+        In standard 32-bit floating point (<code>FP32</code>), FastSyntax v13.3’s <strong>65,152 encoder parameters</strong> would take <code>260,608 bytes (254.50 KB)</code> before adding the BPE table or a single decision tree. To stay well under 150 KB and L2-cache resident, every weight matrix is compressed down to <strong>signed 8-bit integers</strong> (<code>INT8</code>, ranging from <code>-127</code> to <code>+127</code>) paired with compact 2-byte <strong>FP16</strong> per-channel scale factors and FP16 biases, shrinking the quantized neural tensors <strong>3.71×</strong> down to <strong>70,248 bytes (68.60 KB)</strong>.
       </p>
       <p>
-        Naive quantization assigns one shared step size to an entire weight matrix (<strong>per-tensor quantization</strong>). That breaks whenever one output row naturally carries larger weights than another: the loud row forces a wide step size across the whole matrix, crushing quieter rows down to crude rounding noise or flat zeros.
+        Naive <strong>per-tensor quantization</strong> assigns one shared step size to an entire matrix. That breaks whenever one output row naturally carries much larger weights than another: the loud row widens the step size for everyone, crushing quieter rows down to coarse stair steps or flat zeros.
       </p>
       <p>
-        FastSyntax uses <strong>symmetric per-channel INT8 quantization</strong><sup class="ref"><a href="#ref-8">[8]</a></sup>. Every output row <code>c</code> stores its own exact 4-byte <code>FP32</code> scale factor <code>s_c = max(|W_c|) / 127</code>, followed by one signed byte per weight. During training, we run <strong>Quantization-Aware Training (QAT)</strong>: the forward pass simulates exact INT8 rounding so the model experiences its own rounding noise, while the backward pass applies the Straight-Through Estimator (treating rounding’s slope as <code>1</code>) so weights gradually settle cleanly onto the 255 discrete integer levels.
+        FastSyntax uses <strong>symmetric per-channel INT8 quantization</strong> with <strong>Quantization-Aware Training (QAT)</strong><sup class="ref"><a href="#ref-10">[10]</a></sup>. Each output row <code>c</code> stores its own FP16 scale <code>s_c = fp16(max(|W_c|) / 127)</code> followed by one signed byte per weight. During QAT, the forward pass simulates both per-channel weight rounding and dynamic per-token activation quantization, while the backward pass uses the Straight-Through Estimator so weights adapt directly to the 255 integer levels.
       </p>
 
       <div class="math-box">
-        <span class="math-label">Per-channel symmetric quantization &amp; dequantization (exact v12.rs formula)</span>
-        <pre class="math-pre">s_c         = max_j |W[c, j]| / 127.0
-q[c, j]     = clamp( round( W[c, j] / s_c ), -127, 127 )     (1 signed byte)
-W_hat[c, j] = float( q[c, j] ) * s_c                         (unpacked at load)</pre>
+        <span class="math-label">Per-channel symmetric INT8 quantization with FP16 scales (exact v13.rs formula)</span>
+        <pre class="math-pre">s_c         = fp16( max_j |W[c, j]| / 127.0 )            (2-byte FP16 scale)
+q[c, j]     = clamp( round( W[c, j] / s_c ), -127, 127 ) (1 signed INT8 byte)
+W_hat[c, j] = float( q[c, j] ) * s_c                     (SIMD i8*i8 -> i32)</pre>
       </div>
 
       <p>
-        Break it first, then fix it. Below are <strong>genuine pre-quantization FP32 weights extracted from FastSyntax v12’s final layer</strong> (<code>fc2.weight</code>, all 96 weights per row; first 32 plotted). Output Row 0 (<code>attack_logit</code>) has a natural scale of <code>0.00263</code>, while neighbor Row 4 (<code>structured_api</code>) inside the exact same matrix has a scale nearly 3× larger (<code>0.00763</code>). Figure 5 starts in <strong>Per-Tensor INT8</strong> mode: drag the outlier slider to watch Row 4 crush Row 0’s weights to zero, then switch to <strong>FastSyntax Per-Channel INT8</strong> to restore 46+ dB fidelity immediately.
+        Break it first, then fix it. Figure 5 plots <strong>all 48 genuine unmodified pre-QAT FP32 weights</strong> extracted directly from v13.3’s meso MIL layer (<code>meso_fc1.weight</code>, quiet Row 44, max <code>0.230</code>). Inside that exact same matrix, neighbor Row 11 reaches <code>0.960</code>, a real <strong>4.17× natural dynamic-range gap</strong> before any synthetic multiplier is touched. The slider starts at <strong>1.0× (unmodified real weights)</strong> in <strong>Per-Tensor INT8</strong> mode so you can inspect the genuine real-weight degradation first. Switch to <strong>v13.3 Per-Channel INT8 (fp16)</strong> to snap SNR straight back above 46 dB, or slide above 1.0× to simulate an even stronger outlier channel.
       </p>
 
       <div class="figure-card">
         <div class="figure-header-row">
           <div>
-            <div class="figure-label">Figure 5 · Real Pre-QAT FC2 Weights Under INT8 Quantization</div>
-            <div class="figure-title">Why Per-Channel Scales Protect Small Channels From Large Neighbors</div>
+            <div class="figure-label">Figure 5 · Real Pre-QAT v13.3 Weights Under INT8 Quantization</div>
+            <div class="figure-title">Why Per-Channel FP16 Scales Protect Quiet Rows From Loud Neighbors</div>
           </div>
           <div class="segmented" id="fig5-quant-toggle"></div>
         </div>
         <div class="figure-desc">
-          White dots show the true pre-quantization FP32 weights for Output Row 0 (<code>attack_logit</code>). Colored bars show the reconstructed INT8 values, and red whiskers expose exact rounding error. Hover any bar for its exact integer code <code>q in [-127, 127]</code>.
+          White dots show all 48 unmodified pre-QAT FP32 weights of <code>meso_fc1.weight</code> Row 44 (real neighbor Row 11 is 4.17× louder at 1.0×). Colored bars show INT8 reconstructions using exact FP16 scale rounding, and red whiskers expose exact rounding error. Hover any bar for its integer code <code>q</code>.
         </div>
         <div class="slider-row">
-          <label for="fig5-outlier-slider">Neighbor channel (Row 4) outlier scale:</label>
-          <input id="fig5-outlier-slider" type="range" min="1" max="12" step="0.5" value="4" />
-          <span class="slider-val" id="fig5-outlier-val">4.0× outlier</span>
+          <label for="fig5-outlier-slider">Simulated outlier multiplier (1.0× = unmodified real weights):</label>
+          <input id="fig5-outlier-slider" type="range" min="1" max="8" step="0.5" value="1" />
+          <span class="slider-val" id="fig5-outlier-val" style="min-width:154px">1.0× (real unmodified)</span>
         </div>
         <div class="metric-grid" id="fig5-quant-metrics"></div>
         <div class="svg-stage" id="fig5-quant-svg"></div>
         <details class="eng-note">
-          <summary>Verified numerical parity across PyTorch QAT, Rust, and ONNX Runtime</summary>
+          <summary>Verified numerical parity across PyTorch QAT and multi-arch Rust INT8 SIMD</summary>
           <p>
-            Biases (<code>576</code> TCN biases + <code>108</code> MLP biases) and the <code>49</code> attention-pooling floats remain exact <code>FP32</code> (<code>733</code> floats = <code>2,932 bytes</code> total) because they strongly govern activation shifts at tiny storage cost. On startup, Rust unpacks the INT8 rows into L2-resident <code>f32</code> arrays so forward math runs natively on CPU SIMD lanes. Measured across 256 validation leaves × 12 logits, maximum absolute difference between PyTorch QAT and Rust is <code>0.000023</code> (and <code>0.000015</code> in ONNX Runtime).
+            Unlike earlier prototypes that unpacked INT8 weights back into FP32 at load time, v13.3 executes its pointwise TCN and MIL projections using true integer <code>i8 × i8 -> i32</code> SIMD dot products tiled across 4 tokens at once (ARMv8.2 <code>vdotq_s32</code> with ARMv8.0 widening NEON fallback, and x86_64 AVX2 <code>_mm256_maddubs_epi16</code> via the exact shifted-<code>u8</code> identity). Across 512 validation leaves, Rust INT8 SIMD matches PyTorch QAT with Pearson correlation <code>r = 0.999971</code> and <code>512/512</code> exact genre argmax agreement.
           </p>
         </details>
       </div>
 
       <div class="tradeoff-note">
-        <strong>Design tradeoff:</strong> Keeping neural weights compact on disk (<code>57.07 KB</code>) via INT8 forces two compromises: every row can only represent 255 evenly spaced values, and any future weight adjustment requires re-running QAT rather than hot-patching floating-point layers. In addition, unpacking quantized weights into <code>f32</code> at startup trades a few hundred kilobytes of runtime memory for clean cross-platform AVX2/NEON execution speed.
+        <strong>Design tradeoff:</strong> Quantizing weights to INT8 with FP16 scales keeps the neural weight, bias, and scale tensors inside <code>70,248 B (68.60 KB)</code> (plus <code>3,462 B / 3.38 KB</code> BPE tensors and <code>6,680 B / 6.52 KB</code> SafeTensors JSON header + 48 B calibration/LSE scalars = <code>80,390 B / 78.51 KB</code> exact), yet constrains every output row to 255 discrete evenly spaced levels. Adjusting weights later requires re-running QAT rather than hot-patching floating-point checkpoints.
       </div>
     </section>
 
-    <!-- PRIMITIVE 6: DECOUPLED OOF STACKING & MONOTONIC GBDT -->
+    <!-- PRIMITIVE 6: COUNTERFACTUAL OOF STACKING & MONOTONIC GBDT -->
     <section id="monotonic-gbdt">
-      <h2>6. Out-of-fold stacking and monotonic decision trees</h2>
+      <h2>6. Counterfactual out-of-fold stacking and strictly monotonic trees</h2>
       <p>
-        An HTTP request rarely contains just one field. It can carry a URL path, twenty headers, cookies, and dozens of JSON keys and values. FastSyntax runs deterministic linear-time sensors across <strong>every single leaf</strong> so an attacker cannot hide behind 100 decoy fields: lightweight syntax-tree lexers (<strong>AST</strong> parsers), Aho-Corasick finite-state string scanners (<strong>DFA</strong>s)<sup class="ref"><a href="#ref-2">[2]</a></sup>, lexical SQLi/XSS fingerprints, and guaranteed linear-time regex banks<sup class="ref"><a href="#ref-3">[3]</a></sup> adapted from the open-source <strong>OWASP Core Rule Set</strong> (at default Paranoia Level 1, <strong>PL1</strong>, and strict PL2). Meanwhile, the neural encoder scores up to <strong>4 diverse highest-priority leaves</strong> (3 by priority plus 1 reserved non-CRS diversity slot).
+        Real HTTP requests carry many leaves at once: URL paths, headers, cookies, and dozens of JSON or form fields. To make sure an attacker cannot bury an exploit inside field #120, FastSyntax runs fast linear-time deterministic sensors across <strong>every single leaf</strong>: pure-Rust AST micro-lexers, Aho-Corasick finite-state scanners<sup class="ref"><a href="#ref-1">[1]</a></sup>, lexical SQLi/XSS fingerprints, and linear-time regex banks<sup class="ref"><a href="#ref-2">[2]</a></sup> adapted from OWASP CRS v4. In parallel, the INT8 neural encoder scores up to <strong>4 highest-priority diverse leaves</strong> (3 by priority plus 1 reserved non-CRS diversity slot) under the shared 8,192-token rollover cap.
       </p>
       <p>
-        To fuse those 4 neural scorecards with the all-leaf sensors, FastSyntax feeds a 64-feature summary vector into a <strong>260-tree Gradient-Boosted Decision Tree (GBDT)</strong><sup class="ref"><a href="#ref-10">[10]</a></sup>. Each tree adds a small adjustment to a running <strong>log-odds</strong> score (<code>ln(p / (1 - p))</code>, starting from <code>base_score = -1.0504</code>). Every tree node is packed into exactly <strong>8 bytes</strong> (4-byte exact <code>f32</code> threshold + 1-byte feature index + 1-byte left child + 1-byte right child + 1-byte leaf flag): <code>6,724 nodes × 8 B = 53,792 B</code> plus <code>526 B</code> of header and per-tree counts = <strong>54,318 bytes (53.04 KB)</strong>.
+        Fusing those neural span/genre outputs, Stage 1 signals, and all-leaf sensors into one request-level log-odds score is the job of a <strong>200-tree Gradient-Boosted Decision Tree (GBDT)</strong><sup class="ref"><a href="#ref-12">[12]</a></sup> starting from <code>base_score = -0.36747</code>. Every tree node packs into exactly <strong>8 bytes</strong> across two aligned columnar SafeTensors arrays (4-byte exact <code>f32</code> threshold/leaf value in <code>gbdt.node_values</code> plus 4 bytes of <code>[feature, left, right, is_leaf]</code> in <code>gbdt.node_topology</code>): <code>5,494 nodes × 8 B = 43,952 B</code> plus <code>404 B</code> for tree counts and <code>base_score</code> equals <strong>44,356 bytes (43.32 KB)</strong>.
       </p>
       <p>
-        Building a reliable tree stacker taught us two hard statistical lessons that broke our earlier v11 prototype:
+        Three statistical guardrails keep that tree stacker honest on unseen web traffic:
       </p>
       <p>
-        <strong>First, in-sample stacking leakage.</strong> If you train a tree on neural predictions generated by a model that already memorized the training set, the neural network looks artificially 99.9% accurate. The tree learns to trust it blindly and collapses on unseen traffic. The classical statistical fix is <strong>5-Fold Cluster-Grouped Out-of-Fold (OOF) stacking</strong><sup class="ref"><a href="#ref-9">[9]</a></sup>: we train 5 separate fold encoders (splitting strictly by website domain and attack cluster), so every training row receives neural logits from an encoder that never saw that website or cluster.
+        <strong>First, true 5-fold multi-leaf out-of-fold (OOF) stacking</strong><sup class="ref"><a href="#ref-11">[11]</a></sup>. Five separate fold encoders are trained on disjoint website and attack clusters, and every training row receives neural predictions strictly from the fold encoder that never saw its cluster, eliminating in-sample stacking overconfidence.
       </p>
       <p>
-        <strong>Second, feature-shortcut inversion.</strong> An unconstrained tree can carve out bizarre pockets where <em>more</em> attack evidence actually <em>lowers</em> predicted risk (or where a short field length triggers a false alarm on an ordinary two-word string). In v12, we enforce strict <strong>domain monotonicity constraints</strong> at every tree split: attack logits and parser/CRS sensors are locked to <code>+1</code> (higher values can never decrease log-odds), benign morphology logits are locked to <code>-1</code> (higher prose/telemetry/auth confidence can never increase log-odds), and raw length/count shortcuts are masked out completely.
+        <strong>Second, 100% strict domain monotonicity with zero shortcut splits.</strong> Every single active feature in v13.3’s 200 trees obeys a hard directional constraint: neural attack logits, Stage 1 evasion cues (<code>case_transition_rate</code>, TR39, invisible, BiDi, bad UTF-8), and all 28 AST/CRS/FP/DFA sensors are locked to <strong><code>+1</code></strong> (more attack evidence can never lower risk), while the 5 benign document genre probabilities (<code>prose</code>, <code>html</code>, <code>access_log</code>, <code>json_config</code>, <code>markdown</code>) are locked to <strong><code>-1</code></strong> (stronger benign document context can never raise risk). All 8 unconstrained proxy/shortcut columns (leaf count, span-count length proxy, repetition count, short-genre base-rate proxy) are masked to <code>0.0</code>, verified at <strong>0 splits</strong> across all 5,494 nodes.
+      </p>
+      <p>
+        <strong>Third, counterfactual URL-path stratification.</strong> Earlier versions accidentally learned a route-prefix shortcut: clean paths like <code>/api/v2/articles</code> scored <code>0.795</code> (Block) on their own because training attacks reused <code>/api/v2/...</code> paths more often than benign rows. Stratifying URL routes symmetrically across benign and attack twins across all <strong>119,895 training rows</strong> drove our URL-path shortcut audit to exactly <strong>0.5000 ROC-AUC</strong> and dropped <code>/api/v2/articles</code> to <code>0.1038</code> (Allow).
       </p>
 
       <div class="math-box">
-        <span class="math-label">Additive GBDT log-odds &amp; domain monotonicity guarantee</span>
-        <pre class="math-pre">raw_logit(x) = base_score + sum_{m=1..260} tree_m(x)        (base_score = -1.0504)
+        <span class="math-label">Additive GBDT log-odds &amp; strict domain monotonicity (200 trees, 5,494 nodes)</span>
+        <pre class="math-pre">raw_logit(x) = base_score + sum_{m=1..200} tree_m(x)        (base_score = -0.36747)
 Monotonicity:  if x_atk' &gt;= x_atk  =&gt;  raw_logit(x') &gt;= raw_logit(x)   (+1 constraint)
-               if x_ben' &gt;= x_ben  =&gt;  raw_logit(x') &lt;= raw_logit(x)   (-1 constraint)</pre>
+               if x_ben' &gt;= x_ben  =&gt;  raw_logit(x') &lt;= raw_logit(x)   (-1 constraint)
+Shortcut mask: 8 proxy columns masked to 0.0 -> 0 / 5,494 splits; URL-path AUC = 0.5000</pre>
       </div>
 
       <p>
-        Explore both panels below. Panel A shows an <strong>illustrative 2D risk slice</strong> starting in Unconstrained mode so you can see non-monotonic inversion dips and false-alarm pockets firsthand; toggle to <strong>Monotonic</strong> to smooth every pocket into a strict staircase. Click anywhere on the grid, and Panel B traces your probe through the <strong>literal 29-node Tree #0</strong> extracted directly from <code>checkbit-syntax-v12.cbsx</code>.
+        Explore Figure 6 carefully. Panel A and Panel B are <strong>strictly decoupled</strong> so an illustrative 2D slice is never confused with a full 64-feature prediction. Panel A shows an illustrative 2D risk slice starting in Unconstrained mode (exposing inversion dips and false-alarm pockets); toggle to Monotonic to remove every inversion. Panel B walks only the <strong>literal 29-node Tree #0</strong> (1 of 200 trees) extracted from <code>fastsyntax-v13.3.safetensors</code>, holding all off-axis features at Cold Blind Suite E benign ML-slice medians.
       </p>
 
       <div class="figure-card">
         <div class="figure-header-row">
           <div>
-            <div class="figure-label">Figure 6 · Monotonic Decision Surface &amp; Real 8-Byte Tree Walker</div>
-            <div class="figure-title">How Monotonic Constraints Remove Inversions and Fuse Neural + Rule Clues</div>
+            <div class="figure-label">Figure 6 · Monotonic Surface &amp; Literal 8-Byte Tree #0 Walker</div>
+            <div class="figure-title">How Monotonic Constraints Remove Inversions and Fuse Neural + Rule Signals</div>
           </div>
           <div class="segmented" id="fig6-mono-toggle"></div>
         </div>
         <div class="figure-desc">
-          Click any cell on the left illustrative heatmap to move the probe crosshair (green = allow, amber = watch, red = block). The right panel walks the literal 8-byte nodes of Tree #0 inside <code>checkbit-syntax-v12.cbsx</code>. Bottom: the actual top-10 most-split features across all 260 trees.
+          Left: click any cell on the illustrative 2D slice (green = allow, amber = watch, red = block). Right: decoupled literal root-to-leaf walk through Tree #0 alone (showing its single-tree additive delta with off-axis features held at defaults). Bottom: real top-10 split counts across all 200 trees.
         </div>
         <div class="slider-row">
-          <label for="fig6-crs-slider">All-leaf OWASP CRS PL1 sensor score (f58):</label>
-          <input id="fig6-crs-slider" type="range" min="0" max="3" step="0.5" value="0" />
-          <span class="slider-val" id="fig6-crs-val">CRS sensor = 0.0</span>
+          <label for="fig6-crs-slider">All-leaf OWASP CRS PL1 sensor total (f56, +1):</label>
+          <input id="fig6-crs-slider" type="range" min="0" max="1" step="0.1" value="0" />
+          <span class="slider-val" id="fig6-crs-val">CRS PL1 (f56) = 0.0</span>
         </div>
         <div class="split-grid">
           <div class="subpanel">
-            <div class="subpanel-title">A. Illustrative 2D Risk Surface (Click to Probe)</div>
-            <div class="subpanel-hint">X = Neural Attack Logit (+1), Y = Benign Prose Logit (-1).</div>
+            <div class="subpanel-title">A. Illustrative 2D Risk Surface <span class="sim-badge">Illustrative</span></div>
+            <div class="subpanel-hint">Click to move probe: X = Neural Attack Logit (+1), Y = Benign Genre Prob (-1).</div>
             <div class="svg-stage" id="fig6-gbdt-svg"></div>
+            <div class="verdict-banner" id="fig6-surface-readout" style="margin-top:10px;margin-bottom:0;font-size:0.8rem"></div>
           </div>
           <div class="subpanel">
-            <div class="subpanel-title">B. Literal Tree #0 Path (8 Bytes / Node)</div>
-            <div class="subpanel-hint">Exact root-to-leaf walk inside checkbit-syntax-v12.cbsx.</div>
+            <div class="subpanel-title">B. Literal Tree #0 Walk (1 of 200 Trees, 8 B/Node)</div>
+            <div class="subpanel-hint">Exact root-to-leaf delta from <code>fastsyntax-v13.3.safetensors</code>; off-axis features at medians.</div>
             <div id="fig6-tree-trace"></div>
           </div>
         </div>
-        <div class="svg-stage" id="fig6-splits-svg" style="margin-top:16px"></div>
+        <div class="svg-stage" id="fig6-splits-svg" style="margin-top:18px"></div>
         <details class="eng-note">
-          <summary>What the actual top-10 split frequencies reveal about neural vs. rule weight (plus lazy-DFA cache sizing)</summary>
+          <summary>What the actual top-10 splits and lazy-DFA cache sizing show in production</summary>
           <p>
-            Across all 6,724 nodes in FastSyntax v12’s 260 trees, the top five most frequently split features are all decoupled neural outputs: <code>mean_attack_logit</code> (363 splits, +1), <code>mean_browser_telemetry_logit</code> (272 splits, -1), <code>top1_atk_minus_benign_margin</code> (218 splits, +1), <code>mean_prose_doc_logit</code> (183 splits, -1), and <code>top1_prose_doc_logit</code> (159 splits, -1). Sixth place is <code>all_leaf_crs_pl1_total</code> (118 splits, +1). That balance mirrors our 5-way ablation on Cold Blind Suite E’s ambiguous ML requests: removing the 57.1 KB neural encoder drops ranking quality (<strong>ROC-AUC</strong>, where 1.00 is perfect separation and 0.50 is a coin flip) from <code>0.9545</code> down to <code>0.8157</code>.
+            Across all 5,494 nodes in v13.3’s 200 trees, the top nine most frequently split features are all neural span/genre outputs and Stage 1 <code>case_transition_rate</code>: <code>top1_max_meso_logit</code> (204 splits), <code>mean_genre_markdown_prob</code> (197), <code>top1_leaf_logit</code> (171), <code>top1_top2_micro_logit</code> (150), <code>top1_genre_markdown_prob</code> (134), <code>mean_genre_access_log_prob</code> (131), <code>stage1_case_transition_rate</code> (125), <code>top1_max_micro_logit</code> (122), and <code>mean_leaf_logit</code> (117). Tenth place is <code>all_leaf_crs_pl1_total</code> (107 splits).
           </p>
           <p>
-            On the deterministic sensor side, profiling 4 KB noisy inputs revealed a practical finite-state subtlety: Rust’s linear-time <code>regex</code> crate uses a lazy-DFA cache and silently falls back to a slower NFA matcher (PikeVM) if a large rule set overflows its cache budget. Stuffing 92 KB of RCE rules into a 256 KB cache caused <code>7,855 µs</code> stalls on dense 4 KB fields. Raising per-family cache limits to <code>1 to 4 MB</code> (with <code>unicode(false)</code> keeping word boundaries ASCII-only so non-ASCII UTF-8 never triggers fallback) sped up 4 KB non-repetitive scans <strong>93.5×</strong> down to <strong>47 to 84 µs</strong> (flat at <strong>47 µs</strong> on 16 KB mixed UTF-8 storms), at roughly <strong>+4.3 MiB</strong> of pooled DFA cache per active worker thread at 16 concurrent threads.
+            On the deterministic sensor side, Rust’s linear-time <code>regex</code> crate uses a lazy-DFA cache that falls back to a slower PikeVM NFA matcher if a large rule set overflows cache headroom or hits Unicode word boundaries on non-ASCII bytes. Giving each CRS family <code>1 to 4 MB</code> of lazy-DFA headroom with <code>unicode(false)</code> ASCII word boundaries keeps 16 KB mixed UTF-8 storms sub-millisecond, at the cost of raising loaded 4-worker proxy RSS from <code>30.4 MiB</code> idle to <strong><code>91.6 MiB</code></strong> under load (roughly 35 MiB above Nginx ModSecurity PL1’s lean <code>56.6 MiB</code> C/C++ footprint, while staying below multi-component runtimes such as Alderson v3.0.0’s <code>346.0 MiB</code> ONNX Runtime stack and Envoy Coraza PL1’s <code>431.6 MiB</code> full L7 proxy + WASM sandbox).
           </p>
         </details>
       </div>
 
       <div class="tradeoff-note">
-        <strong>Design tradeoff:</strong> Monotonicity is a double-edged sword. Because attack sensors and attack logits are mathematically forbidden from ever lowering risk, the tree cannot easily carve out an exception for "exact attack syntax quoted intentionally inside a security tutorial." That is why FastSyntax v12 still flags <strong>24.0%</strong> (60/250) of unseen OWASP CheatSheetSeries security guides in Suite A, while keeping false alarms to <strong>3.9% to 4.3%</strong> on real Chrome browsing and <strong>0.0%</strong> on clean REST/GraphQL APIs. Likewise, capping neural scoring at 4 leaves keeps worst-case latency bounded, yet leaves a seam on 200-field JSON overflow attacks (<strong>88.0%</strong> caught in Suite E).
+        <strong>Design tradeoff:</strong> Strict <code>+1</code> monotonicity forbids the tree from carving out ad-hoc exceptions when security documentation quotes raw attack strings inline, leaving <strong>8.4%</strong> false alarms on Suite A’s unseen OWASP CheatSheetSeries guides (21/250, down from 24% in earlier prototypes yet still non-zero). And pooling 1 to 4 MB lazy-DFA caches across concurrent worker threads trades ~60 MiB of loaded RAM for guaranteed linear-time regex speed.
       </div>
     </section>
 
-    <!-- PRIMITIVE 7: PLATT CALIBRATION, NEYMAN-PEARSON & BAYES -->
+    <!-- PRIMITIVE 7: REAL v13.3 PLATT CALIBRATION, THRESHOLDS & BAYES WALL -->
     <section id="platt-calibration">
       <h2>7. Platt calibration, thresholds, and the Bayes base-rate wall</h2>
       <p>
-        After all 260 trees add their leaf values onto <code>base_score = -1.0504</code>, the GBDT produces a raw log-odds score <code>s</code>. Passing <code>s</code> straight through a plain sigmoid does not guarantee accurate probabilities. On Cold Blind Suite E’s ambiguous ML requests, the raw GBDT is noticeably <strong>under-confident</strong> in low and middle score ranges: requests scoring near <code>0.8%</code> turn out to be attacks <code>5.5%</code> of the time, and requests near <code>25%</code> are actually attacks <code>50%</code> of the time.
+        Summing all 200 trees onto <code>base_score = -0.36747</code> produces an unbounded raw log-odds score <code>s</code>. On unseen traffic, raw boosted-tree probabilities tend to skew slightly over-confident in the middle bins. FastSyntax v13.3 fits a clean two-parameter <strong>Platt Scaling</strong> transform<sup class="ref"><a href="#ref-13">[13]</a></sup> strictly on a disjoint calibration split (<code>cal_v13</code>), with zero hand-coded post-ML overrides. Tempering the slope (<strong><code>a = 0.8246</code></strong>) and shifting the intercept downward (<strong><code>b = -0.5030</code></strong>) pulls predicted probabilities closer to observed frequencies, cutting 15-bin <strong>Expected Calibration Error (ECE)</strong> on Cold Blind Suite E’s 2,487 ML-slice requests from <code>0.0645</code> down to <strong><code>0.0440</code></strong> (Brier score <code>0.0693</code> to <code>0.0606</code>, ML ROC-AUC <code>0.9421</code>).
       </p>
       <p>
-        FastSyntax v12 corrects that bias cleanly with two-parameter <strong>Platt Scaling</strong><sup class="ref"><a href="#ref-11">[11]</a></sup> fitted strictly on a separate calibration split of 60 unseen websites (<code>cal_v12</code>), with zero hand-coded post-ML overrides. Adding a positive intercept (<code>b = +1.0150</code>) while gently tempering the slope (<code>a = 0.8982</code>) lifts those under-confident bins right back toward the diagonal, shrinking <strong>Expected Calibration Error (ECE)</strong> (average gap between predicted probability and real attack frequency) on Cold Blind Suite E from <code>0.0463</code> down to <strong><code>0.0328</code></strong>.
+        Choosing the enforcement threshold <code>τ</code> follows the <strong>Neyman-Pearson</strong> tradeoff<sup class="ref"><a href="#ref-13">[13]</a></sup>: maximize attack recall subject to a strict false-positive budget on disjoint calibration splits, yielding promoted defaults <strong><code>block_th = 0.720</code></strong> and log-only <strong><code>watch_th = 0.396</code></strong>. On Cold Blind Suite E (3,675 requests), direct Rust evaluation at <code>τ = 0.720</code> catches <strong>88.1%</strong> of attacks (1,035/1,175) at <strong>2.84%</strong> FPR (71/2,500, matching our live Docker HTTP run of 87.9% / 2.80% within two requests).
       </p>
       <p>
-        Once probabilities are calibrated, choosing an enforcement threshold <code>τ</code> follows the <strong>Neyman-Pearson</strong> tradeoff<sup class="ref"><a href="#ref-11">[11]</a></sup>: maximize attack catch (True Positive Rate, <strong>TPR</strong>) while staying within a False Positive Rate (<strong>FPR</strong>) budget, yielding default <code>block_th = 0.550</code> and log-only <code>watch_th = 0.303</code>. Yet every production engineer also faces <strong>Bayes’ Theorem</strong>. On a benchmark where 32% of requests are attacks, a 2.56% FPR yields 94% precision. On a live website where only <strong>0.1%</strong> of traffic is hostile (1 attack per 1,000 requests), benign traffic outnumbers attacks 999 to 1.
+        One crucial statistical nuance deserves calling out right beside Figure 7A. Like most well-separated binary classifiers, v13.3’s ML scores are strongly bimodal: <strong>72%</strong> of Suite E’s 2,487 ML-slice requests land in the two outer bins (<code>[0.0, 0.1)</code> holds <code>n = 1,342</code> and <code>[0.9, 1.0]</code> holds <code>n = 456</code>). Each of the six middle bins from <code>0.3</code> to <code>0.9</code> holds only <strong>24 to 55 samples</strong>, so individual middle-bin dots naturally exhibit wider binomial sampling variance than the dense endpoints.
+      </p>
+      <p>
+        Finally, every security engineer must confront <strong>Bayes’ Theorem</strong>. On a benchmark where 32% of requests are attacks, 88.1% TPR and 2.84% FPR look clean. On a live web application where only <strong>0.1%</strong> of requests are hostile (1 attack per 1,000 calls), benign requests outnumber attacks 999 to 1.
       </p>
 
       <div class="math-box">
-        <span class="math-label">Platt Scaling (exact v12 parameters) &amp; Bayes Posterior Alert Precision</span>
-        <pre class="math-pre">P_cal(attack | s) = 1 / ( 1 + exp( -(0.8982 * s + 1.0150) ) )
+        <span class="math-label">Platt Scaling (exact v13.3 parameters) &amp; Bayes Posterior Alert Precision</span>
+        <pre class="math-pre">P_cal(attack | s) = 1 / ( 1 + exp( -(0.8246 * s - 0.5030) ) )
+Thresholds:         watch_th = 0.396,   block_th = 0.720
 Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
                     where pi = true fraction of live traffic that is malicious</pre>
       </div>
 
       <p>
-        Both charts below plot <strong>real measured data from Cold Blind Suite E</strong> (3,675 requests, frozen before training). Drag the threshold slider <code>τ</code> to inspect the real operating curve, and drag the live attack base-rate slider <code>pi</code> from 32% down to 0.1% to feel Bayes’ Theorem in action. Notice the shaded red zone on the right chart: even if you push the ML threshold all the way to <code>0.95</code>, false positives can never drop below the <strong>1.12% deterministic Stage 0+2a floor</strong> (hard envelope and gadget blocks executed before Stage 3 ML runs).
+        Both charts below plot <strong>genuine measured FastSyntax v13.3 data from Cold Blind Suite E</strong> (3,675 requests evaluated via compiled Rust). Drag threshold <code>τ</code> (starting at promoted <code>0.72</code>) to sweep the operating curve, and slide the live attack base rate <code>π</code> from 32% down to 0.10%. Notice the shaded red zone on the right: even at <code>τ = 0.95</code>, false alarms cannot drop below the <strong>1.08% deterministic Stage 0+2a floor</strong> (27/2,500 benign requests blocked before ML runs).
       </p>
 
       <div class="figure-card">
-        <div class="figure-label">Figure 7 · Real Cold Blind Suite E Calibration &amp; Bayes Calculator</div>
+        <div class="figure-label">Figure 7 · Real v13.3 Cold Blind Suite E Calibration &amp; Bayes Calculator</div>
         <div class="figure-title">From Calibrated Probabilities to Production Alert Reality</div>
         <div class="figure-desc">
-          Left: measured 10-bin reliability diagram on Suite E’s 2,486 ML-slice requests (closer to the dashed diagonal means truer probabilities). Right: measured Suite E TPR vs. FPR curve as threshold <code>τ</code> sweeps from 0.05 to 0.95.
+          Left: measured 10-bin reliability diagram on Suite E’s 2,487 ML-slice requests (circle area reflects bin count <code>n</code>; shaded band marks sparse middle bins with only 24 to 55 samples each). Right: measured Suite E TPR vs. FPR operating curve across <code>τ = 0.05..0.95</code> (in-process Rust engine: 88.1% / 2.84% at <code>τ = 0.720</code> vs. 87.9% / 2.80% over live Docker HTTP).
         </div>
         <div class="slider-row">
           <label for="fig7-tau-slider">Block threshold (τ):</label>
-          <input id="fig7-tau-slider" type="range" min="0.05" max="0.95" step="0.01" value="0.55" />
-          <span class="slider-val" id="fig7-tau-val">τ = 0.55</span>
+          <input id="fig7-tau-slider" type="range" min="0.05" max="0.95" step="0.01" value="0.72" />
+          <span class="slider-val" id="fig7-tau-val">τ = 0.72</span>
         </div>
         <div class="slider-row">
-          <label for="fig7-pi-slider">Live traffic attack base rate (pi, log scale):</label>
+          <label for="fig7-pi-slider">Live traffic attack base rate (π, log scale):</label>
           <input id="fig7-pi-slider" type="range" min="-2" max="1.51" step="0.005" value="-1" />
           <span class="slider-val" id="fig7-pi-val">0.10%</span>
         </div>
         <div class="metric-grid" id="fig7-bayes-cards"></div>
         <div class="split-grid">
           <div class="subpanel">
-            <div class="subpanel-title">A. Reliability Diagram (Suite E, n=2,486)</div>
-            <div class="subpanel-hint">Circle size reflects bin sample count. Green = Platt, amber = raw GBDT.</div>
+            <div class="subpanel-title">A. Reliability Diagram (Suite E, n=2,487)</div>
+            <div class="subpanel-hint">Hover any dot for exact bin count <code>n</code>. Note low-n variance across 0.3 to 0.9.</div>
             <div class="svg-stage" id="fig7-cal-svg"></div>
           </div>
           <div class="subpanel">
             <div class="subpanel-title">B. Measured Operating Curve (Suite E, n=3,675)</div>
-            <div class="subpanel-hint">Red shaded zone = 1.12% deterministic Stage 0+2a FPR floor.</div>
+            <div class="subpanel-hint">Red shaded zone = 1.08% deterministic Stage 0+2a FPR floor.</div>
+            <div class="segmented" id="fig7-roc-zoom" style="margin-bottom:8px"></div>
             <div class="svg-stage" id="fig7-roc-svg"></div>
           </div>
         </div>
       </div>
 
       <div class="tradeoff-note">
-        <strong>Design tradeoff:</strong> Two-parameter Platt scaling is simple and resistant to overfitting, yet it assumes miscalibration follows a single global affine stretch in log-odds space. More importantly, as the Bayes calculator above proves, <strong>no stateless syntax model alone yields high raw precision at a 0.1% attack base rate</strong> (at <code>τ = 0.55</code> and <code>pi = 0.1%</code>, raw alert precision is ~3.3% on strict 403 blocks, or ~2.6% in live Docker proxy runs that also count strict HTTP 400 parser rejections on malformed headers). Production deployments still need route-level watch mode (<code>--syntax-watch-route</code>) on rich-text or analytics endpoints, higher per-route block thresholds where needed, and a separate behavioral layer for valid-syntax business-logic abuse.
-      </div>
-    </section>
-
-    <!-- PRIMITIVE 8: SINGLE-PASS LOCAL TCN POOLING & ACTIVE-WINDOW BONFERRONI -->
-    <section id="anti-distraction">
-      <h2>8. Single-pass local TCN pooling and active-window Bonferroni damping</h2>
-      <p>
-        Return now to the distraction attack that broke Figure 1. Whenever a hand-crafted heuristic picks a single 512-byte slice from a long field, an attacker can fill the first 2 KB with loud, harmless fake code and slip a quiet shell command past the tail. Once a leaf exceeds <strong>384 bytes</strong>, FastSyntax replaces that single spotlight with a zero-retraining inference architecture that adds <strong>zero bytes</strong> to the 114,254-byte model.
-      </p>
-      <p>
-        The first temptation is obvious: run our translation-invariant 3-block dilated causal TCN across the entire token sequence (up to 2,048 tokens) and take one <strong>Global Max Pool</strong> over all positions. When we tested that directly on <strong>DecoyBench</strong> (600 disguised decoy attacks and 400 long noisy benign fields), recall did not go up. It <em>collapsed</em> from <strong>77.2% down to 57.7%</strong>. Because the 48 neural channels were trained on 96-token slices, taking a maximum across 2,048 tokens lets thousands of decoy tokens saturate benign-morphology channels and drown out the quiet exploit.
-      </p>
-      <p>
-        The fix exploits convolution geometry cleanly. After collapsing repetitive or numbered decoy blocks in <code>O(N)</code> before sensors run, FastSyntax executes the three TCN blocks <strong>once</strong> across the token stream in linear <code>O(T)</code> time, preserving genuine 53-token causal left context with zero mid-tag slicing. Instead of one giant global max, it evaluates the tiny attention+max pooling and MLP head over overlapping <strong>96-token local windows</strong> (<code>stride = 48</code>), staying 100% inside the model’s training distribution. Whenever an AST or DFA sensor flags a narrow exploit span inside noisy prose, it also pools a <strong>32-token fine window</strong> directly off the precomputed TCN tensor at zero extra convolution cost. To close truncation cliffs on long non-repetitive fields while bounding multi-field CPU floods, a shared <strong>2,048-token per-request rollover cap</strong> (where unused token budget from shorter fields rolls over to longer ones) runs up to <code>1,536</code> head tokens plus a dedicated <code>512</code>-token tail horizon across up to 4 long leaves. To verify zero-retrain generalization without tuning bias, we also sealed an untouched one-shot <strong>Holdout Suite F</strong> (700 unseen attacks behind 3 KB to 8 KB decoys and 500 long benign documents up to 16 KB), reaching <strong>92.7%</strong> attack recall (649/700 after the rollover cap; 650/700 or 92.9% pre-cap).
-      </p>
-      <p>
-        Taking the maximum score across <code>M</code> windows introduces a textbook statistical hazard: the <strong>multiple-comparisons problem</strong><sup class="ref"><a href="#ref-12">[12]</a></sup>. On a long benign document, testing 40 windows gives random fluctuations 40 chances to cross the block threshold. Under the Bonferroni bound, subtracting a damped log factor (<code>-0.55 · ln(M)</code>, damped below <code>1.0</code> because 50%-overlapping windows are correlated) suppresses false spikes. Yet counting <em>every</em> window creates a subtle attacker loophole: prepending 2,000 tokens of plain, boring English prose yields <code>M ≈ 41</code> windows and earns a free <code>-2.04</code> logit discount! Switching to <strong>active-window counting (<code>M_eff</code>)</strong> counts only non-inert windows containing real syntax triggers or elevated activation. Plain-prose padding earns zero free discount, while genuinely syntax-rich benign documents still receive multiple-testing protection.
-      </p>
-
-      <div class="math-box">
-        <span class="math-label">Single-pass O(T) TCN local pooling, AST 32-tok fine pool &amp; active-window Bonferroni</span>
-        <pre class="math-pre">1. Collapse:     repetitive/numbered decoy runs (&gt; 384 B) folded in O(N) pre-sensor
-2. Single-pass:  H[0..T] = TCN(tokens[0..T])          sum_leaves T &lt;= 2,048 (1,536 head + 512 tail)
-3. Local pools:  z_k = MLP( AttnPool(H[k..k+96]) || MaxPool(H[k..k+96]) || geo_k )
-                 + 32-token fine sub-pool on AST/DFA-triggered spans (0 extra TCN FLOPs)
-4. Active Bonf:  z_final = max_k( z_k ) - 0.55 * ln( max(1, M_eff) )
-                 where M_eff = count of non-inert (active) windows, ignoring plain-prose filler</pre>
-      </div>
-
-      <p>
-        Explore both mechanisms below. On the left, switch between Baseline Peak 512 B, Naive Global Max, and Shipped Local Pool as decoy length grows up to 6 KB. On the right, drag <code>M</code> up to 42 windows and toggle between a plain-prose padding attack and a noisy benign document to see why <code>M_eff</code> beats naive <code>M</code> on both sides.
-      </p>
-
-      <div class="figure-card">
-        <div class="figure-label">Figure 8 · Anti-Distraction Local Pooling &amp; Active-Window Bonferroni Lab</div>
-        <div class="figure-title">Why Local 96-Token Pooling Beats Global Max and How M_eff Stops Padding Games</div>
-        <div class="figure-desc">
-          Left: drag from 0.1 KB to 6.0 KB to watch short fields succeed before breaking under Peak 512 B and Global Max while Local Pool holds firm. Right: compare naive Bonferroni (<code>-0.55 ln M</code>, red dashed) against active-window Bonferroni (<code>-0.55 ln M_eff</code>, green solid) against an illustrative calibrated log-odds block threshold (<code>0.20 ≈ ln(0.55 / 0.45)</code>).
-        </div>
-        <div class="verdict-banner" id="fig8-verdict-banner"></div>
-        <div class="split-grid">
-          <div class="subpanel">
-            <div class="subpanel-title">A. Pooling Geometry on Decoy + Tail Exploit</div>
-            <div class="subpanel-hint">Compare single spotlight, global max, and local 96+32 pooling.</div>
-            <div class="segmented" id="fig8-pool-mode" style="margin-bottom:10px"></div>
-            <div class="slider-row">
-              <label for="fig8-decoy-slider">Decoy prefix:</label>
-              <input id="fig8-decoy-slider" type="range" min="0.1" max="6.0" step="0.1" value="2.5" />
-              <span class="slider-val" id="fig8-decoy-val">2.5 KB decoy</span>
-            </div>
-            <div class="svg-stage" id="fig8-pool-svg"></div>
-          </div>
-          <div class="subpanel">
-            <div class="subpanel-title">B. Naive M vs. Active-Window M_eff Damping</div>
-            <div class="subpanel-hint">Watch plain-prose padding game naive M while M_eff holds firm.</div>
-            <div class="segmented" id="fig8-bonf-mode" style="margin-bottom:10px"></div>
-            <div class="slider-row">
-              <label for="fig8-win-slider">Scanned windows:</label>
-              <input id="fig8-win-slider" type="range" min="1" max="42" step="1" value="36" />
-              <span class="slider-val" id="fig8-win-val">M = 36 windows</span>
-            </div>
-            <div class="svg-stage" id="fig8-bonf-svg"></div>
-          </div>
-        </div>
-        <details class="eng-note">
-          <summary>Verified one-shot Holdout Suite F numbers, rollover budget math, and latency wins</summary>
-          <p>
-            With the exact same frozen <code>114,254 B</code> weights (0 bytes added), this inference upgrade lifted DecoyBench from <code>77.2%</code> to <strong><code>97.3%</code></strong> (584/600), raised Suite D <code>D_Pad1K</code> to <strong><code>100.0%</code></strong>, raised Suite E <code>E_Pad2K</code> from <code>61.0%</code> to <strong><code>85.0%</code></strong> (Suite E Balanced Accuracy <code>92.59%</code> to <strong><code>93.50%</code></strong>), sped up 4 KB benign latency <strong>9.5×</strong> (<code>10.15 ms</code> to <code>1.07 ms</code>), and sped up 16 KB repetitive storms <strong>51×</strong> (<code>16.16 ms</code> to <code>314 µs</code>). On an untouched SHA-256-frozen one-shot <strong>Holdout Suite F</strong> (1,200 requests, 40 unseen exploit variants behind 3 KB to 8 KB decoys and 5 benign genres up to 16 KB), it caught <strong>650/700 (92.86%)</strong> attacks (<code>100%</code> non-rep 3 KB, <code>98%</code> non-rep 6 KB and mid-field 4 KB, <code>92%</code> rep 3 KB, <code>90%</code> rep 8 KB, <code>87%</code> 3 KB plain-prose Bonferroni probes, <code>85%</code> 5 KB head-decoy+prose) with <strong>5.0%</strong> FPR on 4 KB Markdown RFCs and 4 KB JSON configs. Enforcing the shared <code>2,048</code>-token rollover cap across Top-4 leaves (<code>share = max(192, floor(remaining / remaining_long))</code>) kept Holdout F parity at <strong>649/700 (92.71%)</strong> recall and <strong>209/500 (41.80%)</strong> FPR while cutting <code>4×4 KB</code> multi-leaf JSON floods from <code>18.3 ms</code> to <strong><code>10.5 ms</code></strong> median (<code>23.2 ms</code> to <code>16.9 ms</code> max).
-          </p>
-        </details>
-      </div>
-
-      <div class="tradeoff-note">
-        <strong>Design tradeoff:</strong> Active-window Bonferroni and rollover budgeting reach the realistic Pareto ceiling of zero-retrain inference on frozen weights, exposing three clear walls for our next retrained generation. First, ignoring inert prose windows stops attacker Bonferroni gaming yet leaves occasional noisy 32-token spikes inside 16 KB synthetic prose lightly damped, nudging Suites A–C FPR slightly from <strong>7.1% to 7.9%</strong> (while raw 6 KB shell logs at 80% FP and raw 4 KB HTML-in-JSON at 100% FP still require <code>--syntax-watch-route</code>). Second, uncollapsed single leaves above 6 KB leave a middle dead zone between the 4 KB head and 2 KB tail slices, and packing 3 large noisy JSON fields ahead of a 4th long field shrinks that 4th field’s rollover share to ~512 tokens. Third, diagnosing Holdout F’s 16 KB unique-prose slice (25% FP, even though the body skipped TCN cleanly in 745 µs) uncovered <strong>training-set URL path leakage</strong>: a clean route like <code>/api/v2/articles</code> scored <code>0.795</code> alone because training attacks disproportionately reused <code>/api/v2/...</code> paths. Future retraining will stratify route prefixes symmetrically and train end-to-end on long multi-zone fields.
+        <strong>Design tradeoff:</strong> Two-parameter Platt scaling resists overfitting, yet assumes miscalibration follows a single global affine stretch in log-odds space and remains noisy inside sparse middle bins (<code>n = 24</code> to <code>55</code>). More importantly, as the Bayes calculator demonstrates, <strong>no stateless payload filter alone achieves high raw alert precision at a 0.1% attack base rate</strong> (at <code>τ = 0.72</code> and <code>π = 0.10%</code>, raw Suite E precision is 3.0%). Production rollouts still need watch-only routes on log-ingestion or rich-text endpoints, per-route thresholds, and higher-layer authorization checks for valid-syntax business-logic abuse (such as IDOR or BOLA scraping).
       </div>
     </section>
 
     <!-- SUMMARY OF ALL TRADEOFFS -->
     <section id="tradeoffs">
-      <h2>Summary: every mathematical choice and its cost</h2>
+      <h2>Summary: every mathematical choice and its real measured cost</h2>
       <p>
-        Every piece of FastSyntax v12 exists to satisfy a strict physical budget: <strong>under 150 KB on disk, under one millisecond on clean APIs, and zero external ML runtime</strong>. None of those choices is free. Summarizing all eight primitives side by side (using binary KiB, <code>1 KB = 1,024 B</code>) makes the engineering tradeoffs plain:
+        Every piece of FastSyntax v13.3 exists to satisfy a tight systems budget: <strong>under 150 KB on disk (121.82 KB actual in SafeTensors), sub-millisecond median latency on clean APIs, full-sequence visibility up to 8,192 tokens, and zero external ML runtime</strong>. None of those choices is free. Summarizing all seven primitives against our unified benchmark exposes every remaining seam plainly:
       </p>
 
       <div class="table-wrap">
@@ -563,57 +519,60 @@ Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
             <tr>
               <th>Mathematical Primitive</th>
               <th>What It Buys</th>
-              <th>What It Costs (Real Measured Seam)</th>
+              <th>What It Costs (Real v13.3 Measured Seam)</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>Peak-syntax 512 B windowing</strong><br/>(fast path for leaves &lt;= 384 B)</td>
-              <td>Zero-allocation stack path; catches 99%+ of short intra-field padding.</td>
-              <td>Heuristic spotlight alone gets distracted by 2 KB decoys (61.0% on Suite E before Primitive 8 takes over &gt; 384 B).</td>
+              <td><strong>1. Stage 1 Canonicalization</strong><br/>(Silent punct fold + OOB tags 259..263)</td>
+              <td>99.0% Unicode TR39/BiDi recall on Blind Holdout G; 1.0% multilingual benign FP; unforgeable edit-site markers; O(N) repetitive decoy collapse.</td>
+              <td>Deliberately skips speculative Base64 decoding of opaque blobs (30.2% on GoTestWAF <code>Base64Flat</code> vs. Alderson v3’s 81.7%) to avoid decoding harmless JWTs and tokens.</td>
             </tr>
             <tr>
-              <td><strong>384-token greedy subwords</strong><br/>(1.44 KB table + 19.50 KB INT8)</td>
-              <td>1 microsecond encoding; 1.5×–2.5× compression; zero UTF-8 aliasing.</td>
-              <td>Reflects training-corpus subwords; collapses all non-ASCII scripts into one token ID (1).</td>
+              <td><strong>2. 1,024-Token Hybrid BPE + Factorized Emb</strong><br/>(3.38 KB table + 27.51 KB INT8)</td>
+              <td>Zero non-ASCII blindness (256 raw byte fallbacks); 96 pinned exploit primitives; O(N) longest-match; ~22 KB saved via <code>24 → 48</code> factorization.</td>
+              <td>Noisy punctuation and dense UTF-8 compress to ~1.5 B/tok, so uncollapsed leaves past ~14 to 17 KB exceed the 8,192-token single-pass cap and fall back to prefix + 1,024-token tail scanning.</td>
             </tr>
             <tr>
-              <td><strong>Dilated GLU-TCN (d = 1, 3, 9)</strong><br/>(25.45 KB INT8, RF = 53 tokens)</td>
-              <td>O(T) linear time; 4× sight over undilated convs; SIMD-friendly.</td>
-              <td>Cannot link syntax fragments separated by &gt; 53 tokens inside one leaf.</td>
+              <td><strong>3. 4-Block Symmetric DS-GLU-TCN</strong><br/>(30.94 KB INT8, d=[1,3,9,27], RF=161)</td>
+              <td>O(T) linear time up to 8,192 tokens; 161-token bidirectional sight with zero gridding holes; tiled INT8 SIMD kernels (NEON + AVX2).</td>
+              <td>Full-sequence scanning on 6 KB to 14 KB documents runs at 7.25 ms p50 on Blind Holdout G (vs. 1.35 ms for Alderson v3’s fast two-stage prefilter cascade); clues &gt; 161 tokens apart never meet in one neuron.</td>
             </tr>
             <tr>
-              <td><strong>Softmax Attention + Global Max</strong><br/>(104-dim fusion + 11.72 KB MLP)</td>
-              <td>Immune to polite-prose camouflage appended behind a short exploit.</td>
-              <td>Max pooling still reacts loudly when security tutorials quote raw exploits inline.</td>
+              <td><strong>4. Bounded FiLM + Dual-Scale MIL + Active LSE</strong><br/>(10.16 KB INT8; gain ∈ [0.5, 1.5])</td>
+              <td>Catches 4-byte buried needles in 10 KB+ prose; 0.0% FP on Blind Holdout G 6 KB HTML emails and 14 KB prose; prevents HTML-wrapping gate suppression.</td>
+              <td>Unseen plain-text access-log formats hit 32.0% FP on Blind Holdout G <code>ben_access_log_8kb</code> at <code>th=0.720</code> (vs. Alderson v3’s 0.0%); tricky prose in GoTestWAF <code>false-pos/texts.yml</code> hits 14.9% FP (21/141).</td>
             </tr>
             <tr>
-              <td><strong>Per-channel symmetric INT8</strong><br/>(57.07 KB vs. 202.9 KB FP32)</td>
-              <td>Nearly 4× smaller; 2.3e-5 max Rust vs. PyTorch QAT logit drift.</td>
-              <td>255 discrete levels per row; requires full QAT retraining to modify weights.</td>
+              <td><strong>5. Per-Channel Symmetric INT8 (fp16) + QAT</strong><br/>(68.60 KB vs. 254.50 KB FP32)</td>
+              <td>3.71× smaller neural footprint; L2-cache resident; Pearson <code>r = 0.999971</code> and 512/512 genre argmax parity vs. PyTorch QAT.</td>
+              <td>255 discrete weight levels per output row and FP16 scale precision; weight updates require re-running QAT rather than hot-patching FP32 tensors.</td>
             </tr>
             <tr>
-              <td><strong>5-fold OOF Monotonic GBDT</strong><br/>(260 trees, 6,724 nodes = 53.04 KB)</td>
-              <td>Zero stacking leakage; eliminates length/inversion bugs; combines all-leaf sensors (lazy-DFA cache headroom cuts 4 KB regex scans 93.5×).</td>
-              <td>Monotonicity forbids exceptions for security docs (24.0% FP on OWASP guides); 4-leaf neural cap gives 88.0% on 200-field JSON overflow; pooled DFA cache adds ~4.3 MiB per active worker thread.</td>
+              <td><strong>6. 5-Fold OOF Strictly Monotonic GBDT</strong><br/>(200 trees, 5,494 nodes = 43.32 KB)</td>
+              <td>Zero stacking leakage; 0/5,494 shortcut splits; 0.5000 URL-path shortcut AUC (<code>/api/v2/articles</code> fixed); 92.2% Balanced Accuracy across Suites A–E.</td>
+              <td>Strict +1 monotonicity leaves 8.4% FP on Suite A OWASP security tutorials (21/250); 1 to 4 MB per-family lazy-DFA caches lift loaded 4-worker RAM to 91.6 MiB (above ModSecurity PL1’s 56.6 MiB C/C++ runtime, though below full ONNX Runtime or Envoy + WASM deployments such as Alderson v3 at 346.0 MiB and Envoy Coraza at 431.6 MiB).</td>
             </tr>
             <tr>
-              <td><strong>Platt Scaling + Stateless Eval</strong><br/>(a=0.8982, b=1.0150; ECE=0.0328)</td>
-              <td>Smooth calibrated probabilities; zero hand-coded post-ML overrides.</td>
-              <td>1.12% deterministic floor; low raw Bayes precision at 0.1% base rate; blind to valid-syntax authorization abuse (IDOR/BOLA scraping).</td>
-            </tr>
-            <tr>
-              <td><strong>Local TCN Pool + Active Bonferroni</strong><br/>(leaves &gt; 384 B, 0 B added, 2,048-tok cap)</td>
-              <td>97.3% DecoyBench, 85.0% Suite E 2 KB pad, 92.7%–92.9% one-shot Holdout F, 51× faster on 16 KB repetitive stress, 10.5 ms median (16.9 ms max) on 4×4 KB floods.</td>
-              <td>Suites A–C FPR ticks from 7.1% to 7.9%; raw HTML/log JSON blobs need watch mode; &gt; 6 KB uncollapsed middle dead zone and /api/v2 path prior await full-sequence retraining.</td>
+              <td><strong>7. Platt Scaling + Stateless Evaluation</strong><br/>(a=0.8246, b=-0.5030; Suite E ECE=0.0440)</td>
+              <td>Calibrated probabilities with zero post-ML rule hacks; 1.08% deterministic floor; 0.29 ms clean GET / 0.76 ms clean 1 KB POST.</td>
+              <td>Sparse middle calibration bins (n=24 to 55); ~3.0% raw Bayes precision at 0.1% attack base rate; inherently blind to valid-syntax authorization abuse (IDOR/BOLA).</td>
             </tr>
           </tbody>
         </table>
       </div>
 
+      <p>
+        <strong>Open-weight white-box security note.</strong> Because <code>fastsyntax-v13.3.safetensors</code> is published openly under Apache-2.0 on Hugging Face, motivated attackers have full white-box access to every weight and tree split. Strict <code>+1</code> monotonicity, bounded FiLM gain (<code>gain &gt;= 0.5</code>), and deterministic Stage 0/2a plus OWASP CRS sensors constrain gradient and padding evasion, yet no open-weight filter is impervious to adaptive probing. FastSyntax is meant as defense-in-depth alongside parameterized queries, output encoding, and server-side authorization checks.
+      </p>
+
+      <p>
+        <strong>Choosing among peer architectures.</strong> Different WAF architectures optimize for different operational constraints. OWASP CRS running on Nginx/ModSecurity or Envoy/Coraza provides mature, transparent, rule-based controls backed by a wide ecosystem and deterministic auditability. Alderson pairs a fast two-stage prefilter cascade with a higher-capacity ONNX model that excels on long-document latency, Base64-wrapped payloads, and zero-FP access-log handling. FastSyntax targets a different point on the tradeoff curve: an embedded, 122 KB pure-Rust filter that runs directly inside the proxy process with no external ML runtime.
+      </p>
+
       <div class="callout">
         <p style="margin-bottom:0;">
-          <strong>The bottom line on the math:</strong> FastSyntax v12 does not rely on secret equations or giant language models. It relies on disciplined composition of classical primitives: decoupling raw-byte neural learning from rule shortcuts, bounding every loop to linear time, constraining tree splits to obey domain physics, and calibrating outputs on disjoint data. Knowing exactly where each primitive bends or breaks is what lets you deploy it safely in front of real applications.
+          <strong>The bottom line on the math:</strong> FastSyntax v13.3 does not rely on secret equations or large general-purpose language models. It relies on disciplined composition of classical primitives: unforgeable Stage 1 canonicalization, factorized byte-level BPE, zero-hole bidirectional dilated convolutions, bounded FiLM context modulation, per-channel INT8 quantization, counterfactual strictly monotonic trees, and disjoint Platt calibration. Understanding exactly where each primitive bends or breaks is what lets you deploy it safely in front of real applications.
         </p>
       </div>
     </section>
@@ -622,29 +581,30 @@ Alert Precision   = ( pi * TPR ) / ( pi * TPR + (1 - pi) * FPR )
     <section id="references">
       <h2>References</h2>
       <ol class="references">
-        <li id="ref-1">Shannon, C. E.: <em>A Mathematical Theory of Communication</em>, Bell System Technical Journal, Vol. 27, pp. 379-423 (1948).</li>
-        <li id="ref-2">Aho, A. V. &amp; Corasick, M. J.: <em>Efficient String Matching: An Aid to Bibliographic Search</em>, Communications of the ACM, 18(6), 333-340 (1975).</li>
-        <li id="ref-3">Cox, R.: <em>Regular Expression Matching Can Be Simple And Fast</em> (Thompson NFA / linear-time automata guarantee, 2007). <a href="https://swtch.com/~rsc/regexp/regexp1.html" target="_blank" rel="noopener">swtch.com/~rsc/regexp</a></li>
+        <li id="ref-1">Aho, A. V. &amp; Corasick, M. J.: <em>Efficient String Matching: An Aid to Bibliographic Search</em>, Communications of the ACM, 18(6), 333-340 (1975).</li>
+        <li id="ref-2">Cox, R.: <em>Regular Expression Matching Can Be Simple And Fast</em> (Thompson NFA / linear-time automata guarantee, 2007). <a href="https://swtch.com/~rsc/regexp/regexp1.html" target="_blank" rel="noopener">swtch.com/~rsc/regexp</a></li>
+        <li id="ref-3">Unicode Consortium: <em>Unicode Technical Standard #39: Unicode Security Mechanisms</em> (Confusables, mixed-script detection, and bidirectional controls). <a href="https://unicode.org/reports/tr39/" target="_blank" rel="noopener">unicode.org/reports/tr39</a></li>
         <li id="ref-4">Sennrich, R., Haddow, B., &amp; Birch, A.: <em>Neural Machine Translation of Rare Words with Subword Units</em>, ACL (2016). <a href="https://arxiv.org/abs/1508.07909" target="_blank" rel="noopener">arxiv.org/abs/1508.07909</a></li>
-        <li id="ref-5">van den Oord, A. et al.: <em>WaveNet: A Generative Model for Raw Audio</em> (Dilated Causal Convolutions, 2016). <a href="https://arxiv.org/abs/1609.03499" target="_blank" rel="noopener">arxiv.org/abs/1609.03499</a></li>
+        <li id="ref-5">van den Oord, A. et al.: <em>WaveNet: A Generative Model for Raw Audio</em> (Dilated Convolutions, 2016). <a href="https://arxiv.org/abs/1609.03499" target="_blank" rel="noopener">arxiv.org/abs/1609.03499</a></li>
         <li id="ref-6">Dauphin, Y. N. et al.: <em>Language Modeling with Gated Convolutional Networks</em> (Gated Linear Units, ICML 2017). <a href="https://arxiv.org/abs/1612.08083" target="_blank" rel="noopener">arxiv.org/abs/1612.08083</a></li>
         <li id="ref-7">Bai, S., Kolter, J. Z., &amp; Koltun, V.: <em>An Empirical Evaluation of Generic Convolutional and Recurrent Networks for Sequence Modeling</em> (TCN, 2018). <a href="https://arxiv.org/abs/1803.01271" target="_blank" rel="noopener">arxiv.org/abs/1803.01271</a></li>
-        <li id="ref-8">Jacob, B. et al.: <em>Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference</em> (QAT &amp; Per-Channel INT8, CVPR 2018). <a href="https://arxiv.org/abs/1712.05877" target="_blank" rel="noopener">arxiv.org/abs/1712.05877</a></li>
-        <li id="ref-9">Wolpert, D. H.: <em>Stacked Generalization</em> (Out-of-Fold Stacking, Neural Networks, 5(2), 241-259, 1992).</li>
-        <li id="ref-10">Friedman, J. H.: <em>Greedy Function Approximation: A Gradient Boosting Machine</em>, Annals of Statistics, 29(5), 1189-1232 (2001).</li>
-        <li id="ref-11">Platt, J. C.: <em>Probabilistic Outputs for Support Vector Machines and Comparisons to Regularized Likelihood Methods</em> (1999); Neyman, J. &amp; Pearson, E. S., <em>On the Problem of the Most Efficient Tests of Statistical Hypotheses</em> (1933).</li>
-        <li id="ref-12">Bonferroni, C. E.: <em>Teoria statistica delle classi e calcolo delle probabilità</em>, Pubblicazioni del R. Istituto Superiore di Scienze Economiche e Commerciali di Firenze, Vol. 8, pp. 3-62 (1936).</li>
+        <li id="ref-8">Perez, E., Strub, F., de Vries, H., Dumoulin, V., &amp; Courville, A.: <em>FiLM: Visual Reasoning with a General Conditioning Layer</em>, AAAI (2018). <a href="https://arxiv.org/abs/1709.07871" target="_blank" rel="noopener">arxiv.org/abs/1709.07871</a></li>
+        <li id="ref-9">Ilse, M., Tomczak, J. M., &amp; Welling, M.: <em>Attention-based Deep Multiple Instance Learning</em>, ICML (2018). <a href="https://arxiv.org/abs/1802.04712" target="_blank" rel="noopener">arxiv.org/abs/1802.04712</a></li>
+        <li id="ref-10">Jacob, B. et al.: <em>Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference</em>, CVPR (2018), <a href="https://arxiv.org/abs/1712.05877" target="_blank" rel="noopener">arxiv.org/abs/1712.05877</a>; Krishnamoorthi, R.: <em>Quantizing Deep Convolutional Networks for Efficient Inference: A Whitepaper</em> (Symmetric Per-Channel INT8 &amp; QAT, 2018), <a href="https://arxiv.org/abs/1806.08342" target="_blank" rel="noopener">arxiv.org/abs/1806.08342</a>.</li>
+        <li id="ref-11">Wolpert, D. H.: <em>Stacked Generalization</em> (Out-of-Fold Stacking), Neural Networks, 5(2), 241-259 (1992).</li>
+        <li id="ref-12">Friedman, J. H.: <em>Greedy Function Approximation: A Gradient Boosting Machine</em>, Annals of Statistics, 29(5), 1189-1232 (2001).</li>
+        <li id="ref-13">Platt, J. C.: <em>Probabilistic Outputs for Support Vector Machines and Comparisons to Regularized Likelihood Methods</em> (1999); Neyman, J. &amp; Pearson, E. S.: <em>On the Problem of the Most Efficient Tests of Statistical Hypotheses</em> (1933).</li>
       </ol>
     </section>
 
     <footer>
-      <span>Checkbit Research · Apache-2.0</span>
-      <span>Extracted model anatomy: <a href="model_anatomy.json">model_anatomy.json</a></span>
+      <span>Checkbit Research · Apache-2.0 · <a href="../comparison/index.html" data-cross-link="comparison">7-Suite Benchmark Post</a></span>
+      <span><a href="https://huggingface.co/checkbit/fastsyntax-v13.3" target="_blank" rel="noopener">Hugging Face Weights</a> · <a href="model_anatomy.json">model_anatomy.json</a></span>
     </footer>
   </main>
 
   <script src="vendor/d3.v7.min.js"></script>
-  <script src="model_data.global.js?v=4"></script>
-  <script type="module" src="app.js?v=4"></script>
+  <script src="model_data.global.js?v=9"></script>
+  <script type="module" src="app.js?v=9"></script>
 </body>
 </html>

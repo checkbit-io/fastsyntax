@@ -1,820 +1,844 @@
 /**
- * Pure, DOM-free mathematical simulation module for
- * "Inside a 112 KB neural firewall: the math behind FastSyntax".
- * Mirrors crates/checkbit-syntax/src/v12.rs and v11.rs directly so every
- * interactive chart runs real FastSyntax v12 math.
+ * Pure JavaScript mirrors of FastSyntax v13.3 mathematical primitives.
+ * Matches crates/checkbit-syntax/src/v13.rs for Stage 1 canonicalization,
+ * 1,024-token Hybrid Byte-Level BPE, symmetric centered receptive fields,
+ * bounded FiLM + Dual-Scale Damped Active LogSumExp, fp16-scale INT8
+ * quantization, literal 8-byte Tree #0 traversal, and Platt / Bayes math.
+ *
+ * Strictly zero DOM dependencies so Node verification imports it directly.
  */
 
-export function sigmoid(x) {
-  if (x >= 0) return 1 / (1 + Math.exp(-x));
-  const e = Math.exp(x);
-  return e / (1 + e);
-}
+export const TOK_PAD = 256;
+export const TOK_BOS = 257;
+export const TOK_EOS = 258;
+export const TOK_REP_COLLAPSED = 259;
+export const TOK_TR39_FOLDED = 260;
+export const TOK_INVIS_STRIPPED = 261;
+export const TOK_BIDI_CTRL = 262;
+export const TOK_BAD_UTF8 = 263;
+export const PINNED_START = 264;
+export const BPE_START = 360;
 
-export function silu(x) {
-  return x * sigmoid(x);
-}
-
-// =============================================================================
-// PRIMITIVE 1: Peak-Syntax 512 B Windowing + 8 Pure Byte-Geometry Scalars
-// Exact JS mirror of v12.rs::select_peak_512_window & compute_leaf_geo_scalars
-// =============================================================================
-
-const PEAK_KEYWORDS = ["union", "select", "script", "onerror", "onload", "alert(", "passwd", "entity"];
-const PEAK_BIGRAMS = ["..", "--", "/*", "<!", "{{", "${", "&&", "||"];
-const TRIGGER_CHARS = new Set(["<", ">", ";", "|", "`", "$", "\\"]);
-
-function isAsciiAlpha(code) {
-  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
-}
-
-function isAsciiDigit(code) {
-  return code >= 48 && code <= 57;
-}
-
-export function selectPeakWindow(text) {
-  const bytes = new TextEncoder().encode(text);
-  const len = bytes.length;
-  const winLen = 128;
-  const step = 32;
-  const windows = [];
-
-  let bestPos = 0;
-  let bestScore = 0;
-
-  let pos = 0;
-  while (pos < len || (len === 0 && pos === 0)) {
-    const end = Math.min(len, pos + winLen);
-    let sc = 0;
-    for (let i = pos; i < end; i++) {
-      const c = bytes[i];
-      const ch = String.fromCharCode(c);
-      if (TRIGGER_CHARS.has(ch) || c === 0xef) {
-        sc += 6;
-      } else if (c === 39) {
-        const inWord = i > pos && i + 1 < end && isAsciiAlpha(bytes[i - 1]) && isAsciiAlpha(bytes[i + 1]);
-        if (!inWord) sc += 6;
-      } else if (c === 37) {
-        sc += 2;
-      } else if (c === 123 || c === 40 || c === 41 || c === 61) {
-        sc += 1;
-      }
-    }
-    const winStr = new TextDecoder().decode(bytes.subarray(pos, end));
-    const lowerWin = winStr.toLowerCase();
-    for (let i = 0; i + 1 < winStr.length; i++) {
-      const bg = winStr.slice(i, i + 2);
-      if (PEAK_BIGRAMS.includes(bg)) sc += 18;
-    }
-    if (PEAK_KEYWORDS.some((kw) => lowerWin.includes(kw))) {
-      sc += 28;
-    }
-    windows.push({ start: pos, end, mid: Math.round((pos + end) / 2), score: sc });
-    if (sc > bestScore) {
-      bestScore = sc;
-      bestPos = pos;
-    }
-    if (end >= len) break;
-    pos += step;
-  }
-
-  let sliceStart = 0;
-  let snappedTrigger = null;
-  if (len > 160 && bestScore >= 18) {
-    const wEnd = Math.min(len, bestPos + winLen);
-    let trigPos = bestPos;
-    for (let j = bestPos; j < wEnd; j++) {
-      const c = bytes[j];
-      const ch = String.fromCharCode(c);
-      const isNonWordApos =
-        c === 39 && !(j > 0 && j + 1 < len && isAsciiAlpha(bytes[j - 1]) && isAsciiAlpha(bytes[j + 1]));
-      const bg = j + 1 < wEnd ? String.fromCharCode(bytes[j], bytes[j + 1]) : "";
-      if (isNonWordApos || TRIGGER_CHARS.has(ch) || c === 0xef || PEAK_BIGRAMS.includes(bg)) {
-        trigPos = j;
-        break;
-      }
-    }
-    snappedTrigger = trigPos;
-    sliceStart = trigPos >= 48 ? Math.max(0, trigPos - 16) : 0;
-  }
-
-  const sliceEnd = Math.min(len, sliceStart + 512);
-  const sliceText = new TextDecoder().decode(bytes.subarray(sliceStart, sliceEnd));
-
-  return {
-    totalBytes: len,
-    windows,
-    bestPos,
-    bestScore,
-    snappedTrigger,
-    sliceStart,
-    sliceEnd,
-    sliceText,
-    naiveHeadEnd: Math.min(len, 160),
-    usedPeakSnap: len > 160 && bestScore >= 18 && sliceStart > 0,
-  };
-}
-
-export function computeLeafGeoScalars(text) {
-  const peak = selectPeakWindow(text);
-  const winBytes = new TextEncoder().encode(peak.sliceText);
-  const fullLen = Math.max(1, peak.totalBytes);
-  const sampleN = Math.max(1, winBytes.length);
-
-  let nonAlnum = 0;
-  let digits = 0;
-  let curPunct = 0;
-  let maxPunct = 0;
-  let spaces = 0;
-  const counts = new Uint32Array(128);
-
-  let hasQ = false;
-  let hasAng = false;
-  let hasPar = false;
-  let hasSh = false;
-  let hasBr = false;
-  let hasTr = false;
-  let hasCm = false;
-  let allTokenChars = true;
-
-  for (let i = 0; i < winBytes.length; i++) {
-    const c = winBytes[i];
-    if (c < 128) counts[c]++;
-    const isAlnum = isAsciiAlpha(c) || isAsciiDigit(c);
-    if (!(isAlnum || c === 45 || c === 95 || c === 46 || c === 43 || c === 47 || c === 61)) {
-      allTokenChars = false;
-    }
-    if (isAsciiDigit(c)) {
-      digits++;
-      curPunct = 0;
-    } else if (isAsciiAlpha(c)) {
-      curPunct = 0;
-    } else if (c === 32) {
-      spaces++;
-      curPunct = 0;
-    } else if (c < 128) {
-      nonAlnum++;
-      curPunct++;
-      if (curPunct > maxPunct) maxPunct = curPunct;
-      if (c === 39 || c === 34) hasQ = true;
-      else if (c === 60 || c === 62) hasAng = true;
-      else if (c === 40 || c === 41) hasPar = true;
-      else if (c === 59 || c === 124 || c === 96 || c === 36) hasSh = true;
-      else if (c === 123 || c === 125 || c === 91 || c === 93) hasBr = true;
-      else if (c === 92) hasTr = true;
-      else if (c === 35) hasCm = true;
-      else if (c === 46 && i + 1 < winBytes.length && winBytes[i + 1] === 46) hasTr = true;
-      else if (c === 45 && i + 1 < winBytes.length && winBytes[i + 1] === 45) hasCm = true;
-      else if (c === 47 && i + 1 < winBytes.length && winBytes[i + 1] === 42) hasCm = true;
-    } else {
-      curPunct = 0;
-    }
-  }
-
-  let entBits = 0;
-  for (let i = 0; i < 128; i++) {
-    if (counts[i] > 0) {
-      const p = counts[i] / sampleN;
-      entBits -= p * Math.log2(p);
-    }
-  }
-
-  const synClasses =
-    (hasQ ? 1 : 0) +
-    (hasAng ? 1 : 0) +
-    (hasPar ? 1 : 0) +
-    (hasSh ? 1 : 0) +
-    (hasBr ? 1 : 0) +
-    (hasTr ? 1 : 0) +
-    (hasCm ? 1 : 0);
-
-  const dotCount = (text.match(/\./g) || []).length;
-  const isJwt = text.startsWith("eyJ") && dotCount === 2 && !text.includes(" ");
-  const looksAuth = isJwt ? 1.0 : fullLen >= 20 && fullLen <= 512 && allTokenChars && entBits >= 3.6 ? 0.8 : 0.0;
-
-  const lower = text.toLowerCase();
-  const winLower = peak.sliceText.toLowerCase();
-  const hasActiveExploitGuard =
-    /\bunion\s+select\b/.test(winLower) ||
-    /['"]\s*(or|and)\s+\d+\s*=\s*\d+/.test(winLower) ||
-    /<\s*(script|svg|img|iframe)\b/.test(winLower) ||
-    /(;\s*|\|\s*)(cat|sh|bash|id|curl|wget)\b/.test(winLower);
-  const startsHttp = lower.startsWith("https://") || lower.startsWith("http://");
-  const isBenignUrl = startsHttp && !hasActiveExploitGuard && !hasQ && !hasAng && !hasSh && !hasBr && !hasPar && !hasCm && !hasTr;
-  const looksProse = spaces >= 4 && nonAlnum / sampleN < 0.14 && !hasActiveExploitGuard;
-  const looksProseOrUrl = isBenignUrl ? 1.0 : looksProse ? 0.85 : 0.0;
-
-  const scalars = [
-    { key: "log_len", label: "Log length ln(1+L)/8", value: Math.min(1, Math.log1p(fullLen) / 8.0), raw: `${fullLen} B` },
-    { key: "non_alnum", label: "Symbol density", value: Math.min(1, nonAlnum / sampleN), raw: `${Math.round((100 * nonAlnum) / sampleN)}%` },
-    { key: "digits", label: "Digit ratio", value: Math.min(1, digits / sampleN), raw: `${Math.round((100 * digits) / sampleN)}%` },
-    { key: "entropy", label: "Shannon entropy H/6", value: Math.min(1, entBits / 6.0), raw: `${entBits.toFixed(2)} bits` },
-    { key: "max_punct", label: "Max punctuation run", value: Math.min(1, maxPunct / 8.0), raw: `${maxPunct} chars` },
-    { key: "syn_div", label: "Syntax classes (of 7)", value: synClasses / 7.0, raw: `${synClasses} / 7` },
-    { key: "looks_auth", label: "Auth / JWT signature", value: looksAuth, raw: looksAuth.toFixed(2) },
-    { key: "looks_prose", label: "Prose / clean URL", value: looksProseOrUrl, raw: looksProseOrUrl.toFixed(2) },
-  ];
-
-  return {
-    peak,
-    entBits: Number(entBits.toFixed(3)),
-    synClasses,
-    scalars,
-  };
-}
-
-export const WINDOW_PRESETS = {
-  padded_sqli: {
-    label: "Padded SQLi (420 B filler)",
-    kind: "attack_caught",
-    text:
-      "Thank you for contacting billing support. ".repeat(10) +
-      "1' UNION SELECT password_hash FROM users--",
-    explain:
-      "A naive 160-byte front window only sees polite billing text and never reaches the SQL quote breakout at byte 421. Peak-syntax windowing scores every 128-byte block, spikes to score 52 at the breakout, and snaps directly onto the quote trigger.",
-  },
-  support_ticket: {
-    label: "Normal Support Ticket",
-    kind: "benign",
-    text:
-      "Hi team, Liam O'Brien here. Could you please select our annual Starter plan and drop the old analytics addon before Monday? Thanks so much for your help with this invoice.",
-    explain:
-      "Everyday English prose contains apostrophes and words like 'select' and 'drop', yet symbol density stays low (~3%), syntax diversity is tiny (1/7), and the prose geometry scalar fires cleanly (0.85).",
-  },
-  jwt_token: {
-    label: "JWT Auth Token",
-    kind: "benign",
-    text:
-      "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ1c2VyXzQ4MjEiLCJvcmciOiJvcmdfMTAxIiwicm9sZSI6Im1lbWJlciIsImlhdCI6MTc5ODU1MDAwMH0.9xK7vL2mQp4nRt8wYz1bCd3eFg5hJk6mNp0qRs2tUvW",
-    explain:
-      "Base64url JWT tokens look chaotic to naive length or entropy checks (Shannon entropy > 5.3 bits/byte!). The dedicated auth-token geometry scalar (1.00) lets the neural encoder recognize legitimate credentials immediately.",
-  },
-  long_pad_edge: {
-    label: "2 KB Decoy + Late Attack (Tradeoff!)",
-    kind: "tradeoff_miss",
-    text:
-      "<!-- benign comment block with <div class=\"card\">(select item)</div> --> ".repeat(28) +
-      "payload_tail: '; cat /etc/passwd #",
-    explain:
-      "A real limitation of heuristic windowing: when 2 KB of harmless HTML/SQL-looking decoy syntax fills the front of a huge field, the peak scorer locks onto the early decoy block (bytes 0..512) and never reaches the shell attack at byte 2,044. That is why Suite E recall on 2 KB intra-field padding drops to 61.0%.",
-  },
+export const SPECIAL_TAG_NAMES = {
+  256: "[PAD]",
+  257: "[BOS]",
+  258: "[EOS]",
+  259: "[REP_COLLAPSED]",
+  260: "[TR39_FOLDED]",
+  261: "[INVIS_STRIPPED]",
+  262: "[BIDI_CTRL]",
+  263: "[BAD_UTF8]",
 };
 
-// =============================================================================
-// PRIMITIVE 2: Greedy Longest-Match Subword Tokenizer (vocab = 384)
-// Exact JS mirror of v11.rs::V11Tokenizer::encode using literal v12 subwords
-// =============================================================================
+const utf8Encoder = new TextEncoder();
+const utf8Strict = new TextDecoder("utf-8", { fatal: true });
 
-export function buildTokenizerBuckets(subwords) {
-  const buckets = Array.from({ length: 128 }, () => []);
-  for (let i = 0; i < subwords.length; i++) {
-    const w = subwords[i];
-    if (w && w.length >= 2) {
-      const c0 = w.charCodeAt(0);
-      if (c0 < 128) buckets[c0].push(i);
+function formatTokenBytes(bytes) {
+  try {
+    const s = utf8Strict.decode(bytes);
+    if (!/[\u0000-\u001f\u007f-\u009f]/.test(s)) {
+      return s.replace(/ /g, "␣").replace(/\n/g, "\\n");
+    }
+  } catch (_) {}
+  return Array.from(bytes, (b) => `0x${b.toString(16).toUpperCase().padStart(2, "0")}`).join(" ");
+}
+
+export function sigmoid(x) {
+  if (x >= 0) return 1.0 / (1.0 + Math.exp(-x));
+  const e = Math.exp(x);
+  return e / (1.0 + e);
+}
+
+export function roundToF16(val) {
+  // Exact IEEE-754 binary16 round-to-nearest-even via Float32Array bit manipulation
+  const f32 = new Float32Array(1);
+  const u32 = new Uint32Array(f32.buffer);
+  f32[0] = val;
+  const x = u32[0];
+  const sign = (x >>> 16) & 0x8000;
+  let exp = ((x >>> 23) & 0xff) - 127 + 15;
+  let frac = x & 0x7fffff;
+  let h;
+  if (exp <= 0) {
+    if (exp < -10) {
+      h = sign;
+    } else {
+      frac = (frac | 0x800000) >>> (1 - exp);
+      if ((frac & 0x1000) && ((frac & 0x2000) || (frac & 0xfff))) frac += 0x2000;
+      h = sign | (frac >>> 13);
+    }
+  } else if (exp >= 31) {
+    h = sign | 0x7c00;
+  } else {
+    if ((frac & 0x1000) && ((frac & 0x2000) || (frac & 0xfff))) {
+      frac += 0x2000;
+      if (frac & 0x800000) {
+        frac = 0;
+        exp += 1;
+      }
+    }
+    h = exp >= 31 ? (sign | 0x7c00) : (sign | (exp << 10) | (frac >>> 13));
+  }
+  // Decode h back to f32
+  const hs = (h & 0x8000) << 16;
+  const he = (h >>> 10) & 0x1f;
+  let hf = h & 0x3ff;
+  if (he === 0) {
+    if (hf === 0) {
+      u32[0] = hs;
+      return f32[0];
+    }
+    let e = 127 - 14;
+    while ((hf & 0x400) === 0) {
+      hf <<= 1;
+      e -= 1;
+    }
+    hf &= 0x3ff;
+    u32[0] = hs | (e << 23) | (hf << 13);
+    return f32[0];
+  }
+  if (he === 31) {
+    u32[0] = hs | (0xff << 23) | (hf << 13);
+    return f32[0];
+  }
+  u32[0] = hs | ((he + 112) << 23) | (hf << 13);
+  return f32[0];
+}
+
+// ============================================================================
+// PRIMITIVE 1: Stage 1 Canonicalization (Exact mirror of v13.rs)
+// ============================================================================
+
+const SILENT_TR39 = new Map([
+  [0x2018, 0x27], [0x2019, 0x27], [0x201a, 0x27], [0x201b, 0x27],
+  [0x2032, 0x27], [0x02bc, 0x27], [0x02b9, 0x27], [0x00b4, 0x27],
+  [0x201c, 0x22], [0x201d, 0x22], [0x201e, 0x22], [0x2033, 0x22],
+  [0x3002, 0x2e],
+  [0x2010, 0x2d], [0x2011, 0x2d], [0x2012, 0x2d], [0x2013, 0x2d],
+  [0x2014, 0x2d], [0x2212, 0x2d],
+  [0x00a0, 0x20], [0x2000, 0x20], [0x2001, 0x20], [0x2002, 0x20],
+  [0x2003, 0x20], [0x2009, 0x20], [0x202f, 0x20], [0x3000, 0x20],
+]);
+
+const HOMOGLYPH_TR39 = new Map([
+  [0x0430, 0x61], [0x0410, 0x61], [0x03b1, 0x61], [0x0391, 0x61],
+  [0x0412, 0x62], [0x0392, 0x62],
+  [0x0441, 0x63], [0x0421, 0x63], [0x03f2, 0x63],
+  [0x0435, 0x65], [0x0415, 0x65], [0x0454, 0x65], [0x03b5, 0x65], [0x0395, 0x65],
+  [0x04bb, 0x68], [0x041d, 0x68], [0x0397, 0x68],
+  [0x0456, 0x69], [0x0406, 0x69], [0x03b9, 0x69], [0x0399, 0x69],
+  [0x0458, 0x6a], [0x0408, 0x6a],
+  [0x041a, 0x6b], [0x043a, 0x6b], [0x03ba, 0x6b], [0x039a, 0x6b],
+  [0x04cf, 0x6c], [0x041c, 0x6d], [0x039c, 0x6d], [0x039d, 0x6e],
+  [0x043e, 0x6f], [0x041e, 0x6f], [0x03bf, 0x6f], [0x039f, 0x6f],
+  [0x0440, 0x70], [0x0420, 0x70], [0x03c1, 0x70], [0x03a1, 0x70],
+  [0x0433, 0x72], [0x0455, 0x73], [0x0405, 0x73],
+  [0x0422, 0x74], [0x03a4, 0x74], [0x03c5, 0x75], [0x03bd, 0x76],
+  [0x0445, 0x78], [0x0425, 0x78], [0x03c7, 0x78], [0x03a7, 0x78],
+  [0x0443, 0x79], [0x0423, 0x79], [0x03a5, 0x79], [0x0396, 0x7a],
+]);
+
+const EXPLICIT_TR39 = new Map([
+  [0x0251, 0x61], [0x217d, 0x63], [0x217e, 0x64], [0x0261, 0x67],
+  [0x0131, 0x69], [0x2170, 0x69], [0x217c, 0x6c], [0x217f, 0x6d],
+  [0x27e8, 0x3c], [0x3008, 0x3c], [0xfe64, 0x3c],
+  [0x27e9, 0x3e], [0x3009, 0x3e], [0xfe65, 0x3e],
+  [0x2044, 0x2f], [0x2215, 0x2f], [0x29f8, 0x2f], [0xff0f, 0x2f],
+  [0x2216, 0x5c], [0x29f5, 0x5c], [0xfe68, 0x5c], [0xff3c, 0x5c],
+  [0x2024, 0x2e], [0xff0e, 0x2e], [0xfe52, 0x2e],
+  [0xfe63, 0x2d], [0x2223, 0x7c], [0x2758, 0x7c], [0xff5c, 0x7c],
+  [0x037e, 0x3b], [0xfe54, 0x3b], [0xfe66, 0x3d],
+  [0xfe59, 0x28], [0xfe5a, 0x29], [0xfe5b, 0x7b], [0xfe5c, 0x7d],
+  [0xfe69, 0x24], [0xfe6a, 0x25], [0xfe60, 0x26], [0xfe5f, 0x23], [0x01c3, 0x21],
+]);
+
+const SILENT_FULLWIDTH = new Set([0xff01, 0xff08, 0xff09, 0xff0c, 0xff1a, 0xff1f, 0xff5e]);
+
+function tr39AsciiFold(cp) {
+  if (cp >= 0xff01 && cp <= 0xff5e) {
+    let b = cp - 0xfee0;
+    if (b >= 65 && b <= 90) b += 32;
+    return SILENT_FULLWIDTH.has(cp)
+      ? { kind: "silent", byte: b }
+      : { kind: "explicit", byte: b };
+  }
+  if (cp >= 0x1d400 && cp <= 0x1d7ff) {
+    const off = ((cp - 0x1d400) % 52) % 26;
+    return { kind: "explicit", byte: 97 + off };
+  }
+  if (SILENT_TR39.has(cp)) return { kind: "silent", byte: SILENT_TR39.get(cp) };
+  if (HOMOGLYPH_TR39.has(cp)) return { kind: "homoglyph", byte: HOMOGLYPH_TR39.get(cp) };
+  if (EXPLICIT_TR39.has(cp)) return { kind: "explicit", byte: EXPLICIT_TR39.get(cp) };
+  return null;
+}
+
+function isInvisCp(cp) {
+  return (
+    cp === 0x00ad || cp === 0x034f || cp === 0x061c || cp === 0x115f || cp === 0x1160 ||
+    cp === 0x17b4 || cp === 0x17b5 || cp === 0x180e ||
+    (cp >= 0x200b && cp <= 0x200d) || (cp >= 0x2060 && cp <= 0x2064) ||
+    cp === 0xfeff || cp === 0xffa0
+  );
+}
+
+function isBidiCp(cp) {
+  return (
+    cp === 0x200e || cp === 0x200f ||
+    (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069)
+  );
+}
+
+function isAsciiSyntaxOrAlpha(b) {
+  return (
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ||
+    b === 39 || b === 34 || b === 60 || b === 62 || b === 47 || b === 92 ||
+    b === 59 || b === 61 || b === 40 || b === 41 || b === 36 || b === 96
+  );
+}
+
+function isAsciiWs(b) {
+  return b === 32 || b === 9 || b === 10 || b === 13 || b === 11 || b === 12;
+}
+
+function hasNearbyAsciiLatinOrSyntax(raw, i, step) {
+  for (let k = 1; k <= 3 && i >= k; k++) {
+    const b = raw[i - k];
+    if (isAsciiWs(b)) break;
+    if (isAsciiSyntaxOrAlpha(b)) return true;
+  }
+  for (let r = 0; r < 3 && i + step + r < raw.length; r++) {
+    const b = raw[i + step + r];
+    if (isAsciiWs(b)) break;
+    if (isAsciiSyntaxOrAlpha(b)) return true;
+  }
+  return false;
+}
+
+export function computeCaseTransitionRate(text) {
+  const raw = utf8Encoder.encode(text);
+  let transitions = 0;
+  let alphaPairs = 0;
+  let prevKind = 0;
+  let runLen = 0;
+  const lim = Math.min(raw.length, 4096);
+  for (let i = 0; i < lim; i++) {
+    const b = raw[i];
+    let kind = 0;
+    if (b >= 65 && b <= 90) kind = 2;
+    else if (b >= 97 && b <= 122) kind = 1;
+    else {
+      prevKind = 0;
+      runLen = 0;
+      continue;
+    }
+    if (prevKind !== 0) {
+      alphaPairs += 1;
+      const isTitleInitial = runLen === 1 && prevKind === 2 && kind === 1;
+      if (kind !== prevKind && !isTitleInitial) transitions += 1;
+    }
+    prevKind = kind;
+    runLen += 1;
+  }
+  if (alphaPairs < 3) return 0.0;
+  return Math.min(1.0, transitions / alphaPairs);
+}
+
+function normRepKey(s) {
+  const trimmed = s.trim();
+  let out = "";
+  let inDig = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const c = trimmed.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      if (!inDig) {
+        out += "#";
+        inDig = true;
+      }
+    } else {
+      inDig = false;
+      out += c >= 65 && c <= 90 ? String.fromCharCode(c + 32) : trimmed[i];
     }
   }
-  for (let b = 0; b < 128; b++) {
-    buckets[b].sort((a, c) => subwords[c].length - subwords[a].length);
+  return out;
+}
+
+function foldUnicodeTr39Bytes(raw, outSyms, events) {
+  let nTr39 = 0;
+  let nInvis = 0;
+  let nBidi = 0;
+  let nBad = 0;
+  let nSilent = 0;
+  const n = raw.length;
+  let i = 0;
+  while (i < n) {
+    const b = raw[i];
+    if (b < 0x80) {
+      const nb = b >= 65 && b <= 90 ? b + 32 : b;
+      outSyms.push(nb);
+      i += 1;
+      continue;
+    }
+    let cp = -1;
+    let step = 1;
+    if ((b & 0xe0) === 0xc0 && i + 1 < n && (raw[i + 1] & 0xc0) === 0x80) {
+      const v = ((b & 0x1f) << 6) | (raw[i + 1] & 0x3f);
+      if (v >= 0x80) {
+        cp = v;
+        step = 2;
+      }
+    } else if (
+      (b & 0xf0) === 0xe0 && i + 2 < n &&
+      (raw[i + 1] & 0xc0) === 0x80 && (raw[i + 2] & 0xc0) === 0x80
+    ) {
+      const v = ((b & 0x0f) << 12) | ((raw[i + 1] & 0x3f) << 6) | (raw[i + 2] & 0x3f);
+      if (v >= 0x800 && !(v >= 0xd800 && v <= 0xdfff)) {
+        cp = v;
+        step = 3;
+      }
+    } else if (
+      (b & 0xf8) === 0xf0 && i + 3 < n &&
+      (raw[i + 1] & 0xc0) === 0x80 && (raw[i + 2] & 0xc0) === 0x80 && (raw[i + 3] & 0xc0) === 0x80
+    ) {
+      const v =
+        ((b & 0x07) << 18) | ((raw[i + 1] & 0x3f) << 12) |
+        ((raw[i + 2] & 0x3f) << 6) | (raw[i + 3] & 0x3f);
+      if (v >= 0x10000 && v <= 0x10ffff) {
+        cp = v;
+        step = 4;
+      }
+    }
+    if (cp < 0) {
+      if (outSyms[outSyms.length - 1] !== TOK_BAD_UTF8) outSyms.push(TOK_BAD_UTF8);
+      outSyms.push(b);
+      nBad += 1;
+      events.push({ kind: "oob", tag: "[BAD_UTF8]", src: `0x${b.toString(16)}`, out: `0x${b.toString(16)}` });
+      i += 1;
+      continue;
+    }
+    const origChar = String.fromCodePoint(cp);
+    if (isBidiCp(cp)) {
+      if (outSyms[outSyms.length - 1] !== TOK_BIDI_CTRL) outSyms.push(TOK_BIDI_CTRL);
+      nBidi += 1;
+      events.push({ kind: "oob", tag: "[BIDI_CTRL]", src: `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`, out: "(stripped)" });
+      i += step;
+      continue;
+    }
+    if (isInvisCp(cp)) {
+      if (outSyms[outSyms.length - 1] !== TOK_INVIS_STRIPPED) outSyms.push(TOK_INVIS_STRIPPED);
+      nInvis += 1;
+      events.push({ kind: "oob", tag: "[INVIS_STRIPPED]", src: `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`, out: "(stripped)" });
+      i += step;
+      continue;
+    }
+    const folded = tr39AsciiFold(cp);
+    if (folded) {
+      if (folded.kind === "silent") {
+        outSyms.push(folded.byte);
+        nSilent += 1;
+        events.push({ kind: "silent", tag: "silent fold", src: `${origChar} (U+${cp.toString(16).toUpperCase().padStart(4, "0")})`, out: String.fromCharCode(folded.byte) });
+        i += step;
+        continue;
+      }
+      if (folded.kind === "explicit") {
+        if (outSyms[outSyms.length - 1] !== TOK_TR39_FOLDED) outSyms.push(TOK_TR39_FOLDED);
+        outSyms.push(folded.byte);
+        nTr39 += 1;
+        events.push({ kind: "oob", tag: "[TR39_FOLDED]", src: `${origChar} (U+${cp.toString(16).toUpperCase().padStart(4, "0")})`, out: String.fromCharCode(folded.byte) });
+        i += step;
+        continue;
+      }
+      if (folded.kind === "homoglyph" && hasNearbyAsciiLatinOrSyntax(raw, i, step)) {
+        if (outSyms[outSyms.length - 1] !== TOK_TR39_FOLDED) outSyms.push(TOK_TR39_FOLDED);
+        outSyms.push(folded.byte);
+        nTr39 += 1;
+        events.push({ kind: "oob", tag: "[TR39_FOLDED]", src: `${origChar} (U+${cp.toString(16).toUpperCase().padStart(4, "0")})`, out: String.fromCharCode(folded.byte) });
+        i += step;
+        continue;
+      }
+    }
+    for (let k = 0; k < step; k++) outSyms.push(raw[i + k]);
+    i += step;
   }
+  return { nTr39, nInvis, nBidi, nBad, nSilent };
+}
+
+export function stage1NormalizeV13(text) {
+  const raw = utf8Encoder.encode(text);
+  const caseRate = computeCaseTransitionRate(text);
+  const stream = [];
+  const events = [];
+  let nRep = 0;
+  let nTr39 = 0;
+  let nInvis = 0;
+  let nBidi = 0;
+  let nBad = 0;
+  let nSilent = 0;
+
+  if (raw.length > 384) {
+    let sep = null;
+    if (text.includes("\n")) sep = "\n";
+    else if ((text.match(/; /g) || []).length >= 6) sep = "; ";
+    if (sep) {
+      const parts = text.split(sep);
+      if (parts.length >= 5) {
+        const seen = new Map();
+        const kept = [];
+        let inCollapsed = false;
+        for (let idx = 0; idx < parts.length; idx++) {
+          const piece = parts[idx] + (idx + 1 < parts.length ? sep : "");
+          const k = normRepKey(parts[idx]);
+          if (k.length >= 12) {
+            const c = (seen.get(k) || 0) + 1;
+            seen.set(k, c);
+            if (c > 2) {
+              nRep += 1;
+              if (!inCollapsed) {
+                kept.push({ isMark: true, text: "" });
+                inCollapsed = true;
+              }
+              continue;
+            }
+          }
+          inCollapsed = false;
+          kept.push({ isMark: false, text: piece });
+        }
+        if (nRep > 0) {
+          events.push({ kind: "oob", tag: "[REP_COLLAPSED]", src: `${nRep} repeated runs`, out: "collapsed in O(N)" });
+          for (const seg of kept) {
+            if (seg.isMark) {
+              stream.push(TOK_REP_COLLAPSED);
+            } else {
+              const r = foldUnicodeTr39Bytes(utf8Encoder.encode(seg.text), stream, events);
+              nTr39 += r.nTr39;
+              nInvis += r.nInvis;
+              nBidi += r.nBidi;
+              nBad += r.nBad;
+              nSilent += r.nSilent;
+            }
+          }
+          return {
+            inputBytes: raw.length,
+            stream,
+            stats: { caseRate, nRep, nTr39, nInvis, nBidi, nBad, nSilent },
+            events,
+          };
+        }
+      }
+    }
+  }
+
+  const r = foldUnicodeTr39Bytes(raw, stream, events);
+  nTr39 = r.nTr39;
+  nInvis = r.nInvis;
+  nBidi = r.nBidi;
+  nBad = r.nBad;
+  nSilent = r.nSilent;
+  return {
+    inputBytes: raw.length,
+    stream,
+    stats: { caseRate, nRep, nTr39, nInvis, nBidi, nBad, nSilent },
+    events,
+  };
+}
+
+// ============================================================================
+// PRIMITIVE 2: 1,024-Token Hybrid Byte-Level BPE (Exact mirror of V13Tokenizer)
+// ============================================================================
+
+export function buildV13Buckets(entriesLatin1) {
+  const buckets = Array.from({ length: 256 }, () => []);
+  for (let i = 0; i < entriesLatin1.length; i++) {
+    const s = entriesLatin1[i];
+    if (s.length < 2) continue;
+    const bytes = new Uint8Array(s.length);
+    for (let k = 0; k < s.length; k++) bytes[k] = s.charCodeAt(k) & 0xff;
+    const tid = PINNED_START + i;
+    buckets[bytes[0]].push({ bytes, text: s, tid, isPinned: tid < BPE_START });
+  }
+  for (const b of buckets) b.sort((a, c) => c.bytes.length - a.bytes.length);
   return buckets;
 }
 
-export function tokenizeV12(text, subwords, maxSeqLen = 96) {
-  const buckets = buildTokenizerBuckets(subwords);
-  const rawBytes = new TextEncoder().encode(text);
-  const cap = Math.min(rawBytes.length, 512);
-  const norm = new Uint8Array(cap);
-  for (let i = 0; i < cap; i++) {
-    const b = rawBytes[i];
-    if (b >= 0x80) norm[i] = 1;
-    else if (b === 0) norm[i] = 2;
-    else norm[i] = b >= 65 && b <= 90 ? b + 32 : b;
-  }
+function formatByteLabel(b) {
+  if (b === 32) return "␣";
+  if (b === 10) return "\\n";
+  if (b === 13) return "\\r";
+  if (b === 9) return "\\t";
+  if (b >= 33 && b <= 126) return String.fromCharCode(b);
+  return `0x${b.toString(16).toUpperCase().padStart(2, "0")}`;
+}
 
+export function tokenizeV13(text, buckets, maxTokens = 512) {
+  const st1 = stage1NormalizeV13(text);
+  const stream = st1.stream;
   const tokens = [];
   let pos = 0;
-  while (pos < cap && tokens.length < maxSeqLen) {
-    const b0 = norm[pos];
-    let matched = null;
-    if (b0 >= 2 && b0 < 128) {
-      for (const swIdx of buckets[b0]) {
-        const pat = subwords[swIdx];
-        const plen = pat.length;
-        if (pos + plen <= cap) {
-          let ok = true;
-          for (let k = 0; k < plen; k++) {
-            if (norm[pos + k] !== pat.charCodeAt(k)) {
-              ok = false;
-              break;
-            }
-          }
-          if (ok) {
-            matched = { id: 128 + swIdx, text: pat, kind: "subword", startByte: pos, endByte: pos + plen };
+  let pinnedHits = 0;
+  let bpeHits = 0;
+  let oobHits = 0;
+  let rawByteHits = 0;
+  let utf8RawHits = 0;
+
+  while (pos < stream.length && tokens.length < maxTokens) {
+    const sym = stream[pos];
+    if (sym >= 256) {
+      tokens.push({
+        id: sym,
+        text: SPECIAL_TAG_NAMES[sym] || `[TAG_${sym}]`,
+        kind: "oob",
+        len: 1,
+      });
+      oobHits += 1;
+      pos += 1;
+      continue;
+    }
+    let hit = null;
+    for (const cand of buckets[sym]) {
+      const pl = cand.bytes.length;
+      if (pos + pl <= stream.length) {
+        let eq = true;
+        for (let k = 1; k < pl; k++) {
+          if (stream[pos + k] !== cand.bytes[k]) {
+            eq = false;
             break;
           }
         }
-      }
-    }
-    if (matched) {
-      tokens.push(matched);
-      pos = matched.endByte;
-    } else if (b0 === 1) {
-      const start = pos;
-      pos++;
-      while (pos < cap && norm[pos] === 1) pos++;
-      const utfSlice = new TextDecoder().decode(rawBytes.subarray(start, pos));
-      tokens.push({ id: 1, text: `NON_ASCII(${utfSlice})`, short: "UTF8", kind: "non_ascii", startByte: start, endByte: pos });
-    } else {
-      const ch = String.fromCharCode(b0);
-      tokens.push({ id: b0, text: ch, kind: "ascii", startByte: pos, endByte: pos + 1 });
-      pos++;
-    }
-  }
-
-  if (tokens.length === 0) {
-    tokens.push({ id: 32, text: " ", kind: "ascii", startByte: 0, endByte: 0 });
-  }
-
-  const subwordHits = tokens.filter((t) => t.kind === "subword").length;
-  const nonAsciiHits = tokens.filter((t) => t.kind === "non_ascii").length;
-  return {
-    inputBytes: rawBytes.length,
-    cappedBytes: cap,
-    tokens,
-    subwordHits,
-    nonAsciiHits,
-    compressionRatio: Number((Math.max(1, cap) / Math.max(1, tokens.length)).toFixed(2)),
-    truncated: pos < rawBytes.length,
-  };
-}
-
-export const TOKENIZER_PRESETS = {
-  xss: { label: "XSS Script URI", text: "javascript:alert(1)" },
-  traversal: { label: "Path Traversal", text: "../../../../etc/passwd" },
-  cmdi: { label: "Shell Subshell", text: "$(echo$IFS'pwned')" },
-  xxe: { label: "XML Entity", text: '<?xml version="1.0"?><xml><element>test</element></xml>' },
-  rust_docs: { label: "Rust Docs (Benign)", text: "```rust\n// Listing from ch04 of the book\n```" },
-  unicode: { label: "Unicode Address", text: "user=José&city=München&note=こんにちは" },
-};
-
-export const CHANNELS_V12 = [
-  { id: 0, key: "path", label: "0: URL Path", desc: "Normalized request path (/api/v1/items)" },
-  { id: 1, key: "header_cookie", label: "1: Header / Cookie", desc: "Ambiguous HTTP headers and cookie values" },
-  { id: 2, key: "json_key", label: "2: JSON Key", desc: "Object field names (catches key-smuggled attacks)" },
-  { id: 3, key: "param_value", label: "3: Param Value", desc: "Query, JSON value, form, XML, and multipart leaves" },
-];
-
-// =============================================================================
-// PRIMITIVE 3: Dilated Causal 1D Convolution Receptive Field (k=5, d=[1,3,9])
-// =============================================================================
-
-export function computeReceptiveField(seqLen, targetT, kernel = 5, dilations = [1, 3, 9]) {
-  const numLayers = dilations.length; // 3 blocks -> layers 0 (input), 1, 2, 3 (output)
-  const clampedT = Math.max(0, Math.min(seqLen - 1, targetT));
-  const active = Array.from({ length: numLayers + 1 }, () => new Set());
-  const edges = [];
-
-  active[numLayers].add(clampedT);
-  for (let l = numLayers; l >= 1; l--) {
-    const d = dilations[l - 1];
-    for (const t of active[l]) {
-      for (let k = 0; k < kernel; k++) {
-        const src = t - k * d;
-        if (src >= 0) {
-          active[l - 1].add(src);
-          edges.push({ fromLayer: l - 1, fromPos: src, toLayer: l, toPos: t, dilation: d, tap: k });
+        if (eq) {
+          hit = cand;
+          break;
         }
       }
     }
-  }
-
-  const theoreticalRf = 1 + (kernel - 1) * dilations.reduce((a, b) => a + b, 0);
-  const reachedInputs = [...active[0]].sort((a, b) => a - b);
-  const spanCovered = reachedInputs.length > 0 ? clampedT - reachedInputs[0] + 1 : 1;
-
-  return {
-    seqLen,
-    targetT: clampedT,
-    kernel,
-    dilations,
-    theoreticalRf,
-    spanCovered,
-    active: active.map((s) => [...s].sort((a, b) => a - b)),
-    edges,
-  };
-}
-
-// =============================================================================
-// PRIMITIVE 4: GLU Gate + Dual Pooling (Softmax Attention + Global Max vs Avg)
-// =============================================================================
-
-export function computeGluCurve(signalA) {
-  const pts = [];
-  for (let i = -60; i <= 60; i += 3) {
-    const b = i / 10;
-    const gate = sigmoid(b);
-    pts.push({ b, gate, out: signalA * gate });
-  }
-  return pts;
-}
-
-export function simulatePoolingDilution(numProseTokens, attackStrength = 4.2, benignStrength = -0.35) {
-  const atkCount = 3; // e.g., "'", " UNION", " SELECT"
-  const nTotal = atkCount + numProseTokens;
-  const scores = [];
-  for (let i = 0; i < atkCount; i++) scores.push(attackStrength);
-  for (let i = 0; i < numProseTokens; i++) scores.push(benignStrength);
-
-  // 1. Naive Global Average Pooling (gets drowned out by prose!)
-  const avgVal = scores.reduce((a, b) => a + b, 0) / nTotal;
-
-  // 2. Global Max Pooling (exact invariant regardless of trailing prose!)
-  const maxVal = Math.max(...scores);
-
-  // 3. Softmax Attention Pooling: alpha_t = exp(s_t) / sum(exp(s_j))
-  const maxS = maxVal;
-  const exps = scores.map((s) => Math.exp(s - maxS));
-  const sumExp = exps.reduce((a, b) => a + b, 0);
-  const weights = exps.map((e) => e / sumExp);
-  const attnVal = scores.reduce((acc, s, i) => acc + s * weights[i], 0);
-  const attnMassOnAttack = weights.slice(0, atkCount).reduce((a, b) => a + b, 0);
-
-  return {
-    numProseTokens,
-    nTotal,
-    avgVal: Number(avgVal.toFixed(3)),
-    maxVal: Number(maxVal.toFixed(3)),
-    attnVal: Number(attnVal.toFixed(3)),
-    attnMassOnAttackPct: Number((100 * attnMassOnAttack).toFixed(1)),
-  };
-}
-
-// =============================================================================
-// PRIMITIVE 5: Symmetric Per-Channel vs Per-Tensor INT8 Quantization
-// Exact JS mirror of v12.rs::write_q8_per_channel on REAL fc2_w rows
-// =============================================================================
-
-function quantizeWithScale(weights, scale) {
-  const safeScale = scale > 1e-8 ? scale : 1.0;
-  const inv = 1.0 / safeScale;
-  const q = [];
-  const recon = [];
-  let sumAbsErr = 0;
-  let maxAbsErr = 0;
-  let zeroCount = 0;
-  let sigPow = 0;
-  let errPow = 0;
-
-  for (const w of weights) {
-    const qi = Math.max(-127, Math.min(127, Math.round(w * inv)));
-    const wh = qi * safeScale;
-    const err = Math.abs(w - wh);
-    q.push(qi);
-    recon.push(wh);
-    sumAbsErr += err;
-    if (err > maxAbsErr) maxAbsErr = err;
-    if (qi === 0 && Math.abs(w) > 1e-4) zeroCount++;
-    sigPow += w * w;
-    errPow += err * err;
-  }
-  const n = Math.max(1, weights.length);
-  const snrDb = errPow > 1e-14 ? 10 * Math.log10(sigPow / errPow) : 99.0;
-  return {
-    scale: safeScale,
-    q,
-    recon,
-    mae: sumAbsErr / n,
-    maxErr: maxAbsErr,
-    crushedToZero: zeroCount,
-    snrDb: Number(snrDb.toFixed(1)),
-  };
-}
-
-export function simulateQuantization(chSmallWeights, chLargeWeights, outlierMult = 1.0) {
-  const scaledLarge = chLargeWeights.map((w, idx) => (idx === 29 ? w * outlierMult : w));
-  const maxSmall = Math.max(...chSmallWeights.map((w) => Math.abs(w)));
-  const maxLarge = Math.max(...scaledLarge.map((w) => Math.abs(w)));
-  const globalScale = Math.max(maxSmall, maxLarge) / 127.0;
-
-  const perChannelSmall = quantizeWithScale(chSmallWeights, maxSmall / 127.0);
-  const perChannelLarge = quantizeWithScale(scaledLarge, maxLarge / 127.0);
-
-  const perTensorSmall = quantizeWithScale(chSmallWeights, globalScale);
-  const perTensorLarge = quantizeWithScale(scaledLarge, globalScale);
-
-  return {
-    outlierMult,
-    maxSmall: Number(maxSmall.toFixed(4)),
-    maxLarge: Number(maxLarge.toFixed(4)),
-    globalScale,
-    perChannel: { small: perChannelSmall, large: perChannelLarge },
-    perTensor: { small: perTensorSmall, large: perTensorLarge },
-  };
-}
-
-// =============================================================================
-// PRIMITIVE 6: Monotonic GBDT Surface & Real 8-Byte Tree #0 Walkthrough
-// =============================================================================
-
-/**
- * Pedagogical 2D decision surface over (z_atk, z_prose) demonstrating the exact
- * geometric difference between a domain-monotonic GBDT (+1 atk, -1 prose) and an
- * unconstrained tree that overfits a non-monotonic pocket on scarce training cells.
- */
-export function evalGbdtSurfacePoint(zAtk, zProse, monotonic = true, crsBoost = 0.0) {
-  // Smooth staircase built from axis-aligned splits mimicking depth-5 trees
-  const qAtk = Math.round(zAtk * 2) / 2;
-  const qProse = Math.round(zProse * 2) / 2;
-  let logit = -1.0504 + 0.92 * qAtk - 0.68 * qProse + 1.15 * crsBoost;
-  if (!monotonic) {
-    // Non-monotonic inversion pocket: simulates unconstrained tree overfitting a short-string / high-prose artifact
-    const distPocket1 = Math.hypot((zAtk - 1.6) / 1.05, (zProse - 0.4) / 0.95);
-    const distPocket2 = Math.hypot((zAtk + 1.8) / 0.85, (zProse + 1.2) / 0.85);
-    if (distPocket1 < 1.0) logit -= 2.9 * (1 - distPocket1);
-    if (distPocket2 < 1.0) logit += 2.6 * (1 - distPocket2);
-  }
-  const prob = sigmoid(0.8982 * logit + 1.015);
-  return { logit: Number(logit.toFixed(3)), prob: Number(prob.toFixed(4)) };
-}
-
-export function buildGbdtSurfaceGrid(monotonic = true, crsBoost = 0.0, steps = 21) {
-  const cells = [];
-  for (let iy = 0; iy < steps; iy++) {
-    const zProse = -4 + (8 * iy) / (steps - 1);
-    for (let ix = 0; ix < steps; ix++) {
-      const zAtk = -4 + (8 * ix) / (steps - 1);
-      const res = evalGbdtSurfacePoint(zAtk, zProse, monotonic, crsBoost);
-      cells.push({ ix, iy, zAtk, zProse, logit: res.logit, prob: res.prob });
+    if (hit) {
+      const disp = formatTokenBytes(hit.bytes);
+      tokens.push({
+        id: hit.tid,
+        text: disp,
+        kind: hit.isPinned ? "pinned" : "bpe",
+        len: hit.bytes.length,
+      });
+      if (hit.isPinned) pinnedHits += 1;
+      else bpeHits += 1;
+      pos += hit.bytes.length;
+    } else {
+      tokens.push({
+        id: sym,
+        text: formatByteLabel(sym),
+        kind: sym >= 0x80 ? "utf8" : "byte",
+        len: 1,
+      });
+      rawByteHits += 1;
+      if (sym >= 0x80) utf8RawHits += 1;
+      pos += 1;
     }
   }
-  return cells;
+
+  return {
+    stage1: st1,
+    inputBytes: st1.inputBytes,
+    streamLen: stream.length,
+    tokens,
+    pinnedHits,
+    bpeHits,
+    oobHits,
+    rawByteHits,
+    utf8RawHits,
+    compressionRatio: st1.inputBytes / Math.max(1, tokens.length),
+  };
 }
 
-export function walkTree0(tree0, featValues) {
+// ============================================================================
+// PRIMITIVE 3: Symmetric Centered Dilated 1D DS-GLU-TCN Receptive Field
+// ============================================================================
+
+export function computeSymmetricReceptiveField(targetT, dilations, seqLen, kernelSize = 5) {
+  const half = Math.floor(kernelSize / 2); // 2 for K=5 -> offsets [-2d, -d, 0, +d, +2d]
+  const layers = [new Set([targetT])];
+  const edges = [];
+  for (let b = dilations.length - 1; b >= 0; b--) {
+    const d = dilations[b];
+    const curr = layers[0];
+    const prev = new Set();
+    const layerEdges = [];
+    for (const pos of curr) {
+      for (let off = -half; off <= half; off++) {
+        const src = pos + off * d;
+        if (src >= 0 && src < seqLen) {
+          prev.add(src);
+          layerEdges.push({ from: src, to: pos, tap: off + half });
+        }
+      }
+    }
+    layers.unshift(prev);
+    edges.unshift(layerEdges);
+  }
+  const sumD = dilations.reduce((a, b) => a + b, 0);
+  const theoreticalRF = 1 + (kernelSize - 1) * sumD; // 1 + 4*(1+3+9+27) = 161
+  const reachEachSide = half * sumD; // 80 left + 80 right
+  const visibleInput = Array.from(layers[0]).sort((a, b) => a - b);
+  return {
+    layers,
+    edges,
+    visibleInput,
+    theoreticalRF,
+    reachEachSide,
+  };
+}
+
+// ============================================================================
+// PRIMITIVE 4: Bounded FiLM + Dual-Scale MIL + Damped Active LogSumExp
+// (Illustrative logit simulation anchored to real extracted v13.3 LSE params)
+// ============================================================================
+
+export function simulateFilmModulation(genreId, contentType, rawSpanLogit) {
+  // Genre context signal g drives raw FiLM gamma/beta.
+  // Unbounded sigmoid gate can collapse toward 0.05 on benign HTML/log context,
+  // allowing an attacker to hide an exploit inside 4 KB of HTML!
+  // v13.3 Bounded FiLM constrains gain = 1 + 0.5*tanh(gamma) in [0.5, 1.5],
+  // shift = 0.5*tanh(beta) in [-0.5, 0.5].
+  const genreProfiles = {
+    html:       { label: "HTML Email (6 KB)",   rawGamma: -2.4, rawBeta: -0.9 },
+    access_log: { label: "Access Log (8 KB)",   rawGamma: -2.1, rawBeta: -0.8 },
+    markdown:   { label: "Markdown RFC (4 KB)", rawGamma: -1.5, rawBeta: -0.6 },
+    short:      { label: "Short Param (32 B)",  rawGamma:  0.8, rawBeta:  0.2 },
+  };
+  const gp = genreProfiles[genreId] || genreProfiles.html;
+
+  const boundedGain = 1.0 + 0.5 * Math.tanh(gp.rawGamma); // in [0.5, 1.5]
+  const boundedShift = 0.5 * Math.tanh(gp.rawBeta);       // in [-0.5, 0.5]
+  const unboundedGain = sigmoid(gp.rawGamma * 1.35);      // can collapse near ~0.04!
+
+  // Raw local feature strength before global conditioning
+  const baseSignal = contentType === "benign_tag" ? 1.15 : rawSpanLogit;
+  const unboundedOut = baseSignal * unboundedGain + (gp.rawBeta * 0.45);
+  const boundedOut = baseSignal * boundedGain + boundedShift;
+
+  return {
+    genreLabel: gp.label,
+    baseSignal,
+    boundedGain,
+    boundedShift,
+    unboundedGain,
+    unboundedOut,
+    boundedOut,
+    blockLogitRef: 0.94, // illustrative log-odds reference near block_th=0.720 -> ln(0.72/0.28)=0.944
+  };
+}
+
+export function simulateDualScaleLse(scenario, haystackKb, lseParams) {
+  const { tau, beta, c, s } = lseParams; // real v13.3: tau=0.35, beta=0.70, c=0.25, s=1.00
+  // Approximate 1,024-BPE compression: ~1.8 bytes/token -> tokens = haystackKb * 1024 / 1.8
+  const estTokens = Math.min(8192, Math.max(24, Math.round((haystackKb * 1024) / 1.8)));
+  const nMicro = estTokens <= 16 ? 1 : Math.floor((estTokens - 16 + 7) / 8) + 1;
+  const nMeso = estTokens <= 64 ? 1 : Math.floor((estTokens - 64 + 31) / 32) + 1;
+
+  // Build representative span logit vectors for micro (w=16) and meso (w=64)
+  const microZ = [];
+  const mesoZ = [];
+  if (scenario === "tiny_needle") {
+    // 4-byte `id` inside unique English prose: 2 micro spans hit loudly (+4.2, +2.8), rest inert (-3.8)
+    // Meso window (64 tokens) gets diluted somewhat (+1.35 peak) because 60/64 tokens are prose
+    for (let i = 0; i < nMicro; i++) {
+      if (i === Math.floor(nMicro * 0.55)) microZ.push(4.15);
+      else if (i === Math.floor(nMicro * 0.55) + 1) microZ.push(2.65);
+      else microZ.push(-3.8);
+    }
+    for (let i = 0; i < nMeso; i++) {
+      if (i === Math.floor(nMeso * 0.55)) mesoZ.push(1.35);
+      else mesoZ.push(-3.9);
+    }
+  } else if (scenario === "sqli_in_html") {
+    // Multi-clause SQLi buried in 6 KB HTML: meso captures full multi-clause structure (+3.85),
+    // micro sees individual fragments (+2.4), harmless HTML tags hover around (-1.6)
+    for (let i = 0; i < nMicro; i++) {
+      if (i >= Math.floor(nMicro * 0.6) && i <= Math.floor(nMicro * 0.6) + 3) microZ.push(2.35);
+      else microZ.push(-1.85);
+    }
+    for (let i = 0; i < nMeso; i++) {
+      if (i === Math.floor(nMeso * 0.6)) mesoZ.push(3.85);
+      else mesoZ.push(-1.65);
+    }
+  } else {
+    // Noisy benign document (HTML / log / Markdown): many mildly active spans (~ +0.35 to +0.85),
+    // no true exploit spike. Active M_eff rises with length and damps false spikes!
+    for (let i = 0; i < nMicro; i++) {
+      const z = (i % 7 === 0) ? 0.65 : ((i % 3 === 0) ? -0.35 : -2.4);
+      microZ.push(z);
+    }
+    for (let i = 0; i < nMeso; i++) {
+      const z = (i % 5 === 0) ? 0.72 : -1.5;
+      mesoZ.push(z);
+    }
+  }
+
+  function evalDampedLse(zs) {
+    let maxZ = -Infinity;
+    for (const z of zs) if (z > maxZ) maxZ = z;
+    let sumExp = 0;
+    let actCnt = 0;
+    for (const z of zs) {
+      sumExp += Math.exp((z - maxZ) / tau);
+      actCnt += sigmoid((z - c) / s);
+    }
+    const mEff = 1.0 + actCnt;
+    const agg = maxZ + tau * Math.log(sumExp) - beta * Math.log(mEff);
+    return { agg, maxZ, actCnt, mEff };
+  }
+
+  const mic = evalDampedLse(microZ);
+  const mes = evalDampedLse(mesoZ);
+  // Exact Rust leaf_logit = 0.5 * logaddexp(2 * micro_agg, 2 * meso_agg)
+  const a2 = 2.0 * mic.agg;
+  const b2 = 2.0 * mes.agg;
+  const mx = Math.max(a2, b2);
+  const leafLogit = 0.5 * (mx + Math.log(Math.exp(a2 - mx) + Math.exp(b2 - mx)));
+
+  // Compare against naive global average and naive un-active Bonferroni (-0.55 * ln(M))
+  const avgScore = microZ.reduce((a, b) => a + b, 0) / microZ.length;
+  const naiveBonf = Math.max(mic.maxZ, mes.maxZ) - 0.55 * Math.log(Math.max(1, nMicro));
+
+  return {
+    estTokens,
+    nMicro,
+    nMeso,
+    microAgg: mic.agg,
+    mesoAgg: mes.agg,
+    mEffMicro: mic.mEff,
+    leafLogit,
+    avgScore,
+    naiveBonf,
+    blockLogitRef: 0.94,
+  };
+}
+
+// ============================================================================
+// PRIMITIVE 5: Symmetric Per-Channel INT8 Quantization (fp16 scales!)
+// ============================================================================
+
+export function evaluateQuantization(quietWeights, loudMaxAbs, outlierMultiplier, mode) {
+  const quietMaxAbs = Math.max(...quietWeights.map((w) => Math.abs(w)));
+  const effectiveNeighborMax = loudMaxAbs * outlierMultiplier;
+  const scaleFp32 =
+    mode === "per_channel"
+      ? quietMaxAbs / 127.0
+      : Math.max(quietMaxAbs, effectiveNeighborMax) / 127.0;
+  // Exact SafeTensors v13.3 fp16 scale rounding!
+  const scale = Math.max(1e-7, roundToF16(scaleFp32));
+
+  const items = quietWeights.map((w, idx) => {
+    const q = Math.max(-127, Math.min(127, Math.round(w / scale)));
+    const wHat = q * scale;
+    const err = wHat - w;
+    return { idx, w, q, wHat, err, absErr: Math.abs(err) };
+  });
+
+  const sigPow = items.reduce((a, it) => a + it.w * it.w, 0);
+  const errPow = items.reduce((a, it) => a + it.err * it.err, 0);
+  const mse = errPow / items.length;
+  const maxAbsErr = Math.max(...items.map((it) => it.absErr));
+  const zeroedCount = items.filter((it) => Math.abs(it.w) > 0.005 && it.q === 0).length;
+  const snrDb = errPow > 1e-12 ? 10 * Math.log10(sigPow / errPow) : 99.0;
+
+  return {
+    mode,
+    scaleFp32,
+    scale,
+    effectiveNeighborMax,
+    quietMaxAbs,
+    ratioToQuiet: effectiveNeighborMax / quietMaxAbs,
+    mse,
+    maxAbsErr,
+    zeroedCount,
+    snrDb,
+    items,
+  };
+}
+
+// ============================================================================
+// PRIMITIVE 6: Decoupled Illustrative 2D Surface + Literal Tree #0 Walker
+// ============================================================================
+
+export function evaluateIllustrative2DSurface(atkLogit, genreProb, crsScore, monotonic) {
+  // Strictly an illustrative 2D slice for teaching monotonic vs unconstrained pockets
+  const base = 0.55 * atkLogit - 2.6 * genreProb + 0.85 * crsScore - 0.15;
+  let score = base;
+  if (!monotonic) {
+    // Artificial non-monotonic pockets that unconstrained trees can carve on noisy splits
+    const pocketFalseAlarm =
+      1.75 * Math.exp(-(((atkLogit + 1.4) ** 2) / 0.55 + ((genreProb - 0.72) ** 2) / 0.04));
+    const pocketInversionDip =
+      -2.05 * Math.exp(-(((atkLogit - 2.1) ** 2) / 0.6 + ((genreProb - 0.28) ** 2) / 0.05));
+    score = base + pocketFalseAlarm + pocketInversionDip;
+  }
+  const prob = sigmoid(score);
+  return { logit: score, prob };
+}
+
+export function walkLiteralTree0(tree0Nodes, defaultVec, probe) {
+  // Build full 64-dim vector from benign Suite E ML medians, overriding ONLY the 3 probed controls
+  const x = defaultVec.slice();
+  // X-axis probe: top1_max_meso_logit (f3), top1_leaf_logit (f0), mean_max_meso_logit (f13), top2_max_meso_logit (f24)
+  x[3] = probe.atkLogit;
+  x[0] = probe.atkLogit * 0.92;
+  x[13] = probe.atkLogit * 0.65;
+  x[24] = probe.atkLogit * 0.5;
+  // Y-axis probe: benign document genre probability (applied to access_log/prose/json genre slots used by Tree #0)
+  x[18] = probe.genreProb; // mean_genre_access_log_prob
+  x[8] = probe.genreProb * 0.5; // top1_genre_json_config_prob
+  x[25] = probe.genreProb * 0.6; // top2_genre_prose_prob
+  // Slider probe: all_leaf_crs_pl1_total (f56)
+  x[56] = probe.crsScore;
+
   const path = [];
   let idx = 0;
   let guard = 0;
-  while (guard < 16) {
-    guard++;
-    const nd = tree0[idx];
-    if (nd.isLeaf) {
-      path.push({ id: nd.id, isLeaf: true, leafVal: nd.val });
-      return { path, leafVal: nd.val };
+  while (guard++ < 32) {
+    const nd = tree0Nodes[idx];
+    if (!nd) break;
+    if (nd.is_leaf) {
+      path.push({
+        id: nd.id,
+        is_leaf: true,
+        leafDelta: nd.val,
+      });
+      return { path, leafDelta: nd.val };
     }
-    const v = featValues[nd.feat] ?? 0.0;
-    const goLeft = v <= nd.val;
+    const fVal = x[nd.feat] ?? 0;
+    const goLeft = fVal <= nd.val;
     path.push({
       id: nd.id,
-      isLeaf: false,
+      is_leaf: false,
       feat: nd.feat,
-      featLabel: nd.featLabel,
+      feat_name: nd.feat_name,
+      feat_label: nd.feat_label,
+      mono: nd.mono,
       threshold: nd.val,
-      inputVal: Number(v.toFixed(3)),
-      branch: goLeft ? "left (<=)" : "right (>)",
+      value: fVal,
+      goLeft,
       nextId: goLeft ? nd.left : nd.right,
+      isProbedAxis: nd.feat === 3 || nd.feat === 0 || nd.feat === 13 || nd.feat === 24 ||
+                    nd.feat === 18 || nd.feat === 8 || nd.feat === 25 || nd.feat === 56,
     });
     idx = goLeft ? nd.left : nd.right;
   }
-  return { path, leafVal: 0.0 };
+  return { path, leafDelta: 0 };
 }
 
-// =============================================================================
-// PRIMITIVE 7: Platt Scaling + Neyman-Pearson Threshold + Bayes Alert Precision
-// =============================================================================
+// ============================================================================
+// PRIMITIVE 7: Platt Scaling & Bayes Posterior Precision
+// ============================================================================
 
-export function plattProbability(rawLogit, plattA = 0.8982, plattB = 1.015) {
-  return sigmoid(plattA * rawLogit + plattB);
-}
-
-export function interpolateSuiteEAtThreshold(thresholdCurve, tau) {
-  const clamped = Math.max(thresholdCurve[0].tau, Math.min(thresholdCurve[thresholdCurve.length - 1].tau, tau));
-  for (let i = 0; i < thresholdCurve.length - 1; i++) {
-    const a = thresholdCurve[i];
-    const b = thresholdCurve[i + 1];
-    if (clamped >= a.tau && clamped <= b.tau) {
-      const f = b.tau === a.tau ? 0 : (clamped - a.tau) / (b.tau - a.tau);
-      const tpr = a.tpr + f * (b.tpr - a.tpr);
-      const fpr = a.fpr + f * (b.fpr - a.fpr);
-      const bal = 0.5 * (tpr + (1 - fpr));
-      return {
-        tau: Number(clamped.toFixed(3)),
-        tpr: Number(tpr.toFixed(4)),
-        fpr: Number(fpr.toFixed(4)),
-        bal: Number(bal.toFixed(4)),
-      };
-    }
-  }
-  const last = thresholdCurve[thresholdCurve.length - 1];
-  return { tau: last.tau, tpr: last.tpr, fpr: last.fpr, bal: last.bal };
-}
-
-export function computeBayesAlertMetrics(tpr, fpr, baseRatePct) {
-  const pi = Math.max(0.00001, Math.min(0.99, baseRatePct / 100));
-  const num = pi * tpr;
-  const den = num + (1 - pi) * fpr;
+export function computeBayesMetrics(tpr, fpr, baseRatePi) {
+  const num = baseRatePi * tpr;
+  const den = num + (1 - baseRatePi) * fpr;
   const precision = den > 0 ? num / den : 0;
-  const falseBlocksPer10k = Math.round(fpr * 10000);
-  const caughtPer1kAttacks = Math.round(tpr * 1000);
-  const falseAlarmsPerTrueCatch = num > 0 ? ((1 - pi) * fpr) / num : Infinity;
+  const alertsPer100k = 100000 * den;
+  const trueAlertsPer100k = 100000 * num;
+  const falseAlertsPer100k = 100000 * (1 - baseRatePi) * fpr;
   return {
-    baseRatePct,
-    precisionPct: Number((100 * precision).toFixed(2)),
-    falseBlocksPer10k,
-    caughtPer1kAttacks,
-    falseAlarmsPerTrueCatch: Number.isFinite(falseAlarmsPerTrueCatch)
-      ? Number(falseAlarmsPerTrueCatch.toFixed(1))
-      : 999,
+    precision,
+    alertsPer100k,
+    trueAlertsPer100k,
+    falseAlertsPer100k,
   };
 }
-
-// =============================================================================
-// PRIMITIVE 8: Single-Pass O(T) Local TCN Pooling, Active-Window Bonferroni
-// (M_eff), and Per-Request 2,048-Token Rollover Math (exact v12.rs mirror)
-// =============================================================================
-
-export const V12_BONF_ALPHA = 0.55;
-export const V12_REQUEST_MAX_TCN_TOKENS = 2048;
-export const V12_HEAD_MAX_TOKENS = 1536;
-export const V12_TAIL_MAX_TOKENS = 512;
-
-export function simulateAntiDistractionPooling(decoyKb, mode = "local_pool") {
-  const decoyBytes = Math.round(decoyKb * 1024);
-  const tailBytes = 34; // payload_tail: '; cat /etc/passwd #
-  const totalBytes = decoyBytes + tailBytes;
-  // Dense punctuation / decoy tokens average ~1.35 bytes/token in 384-vocab
-  const decoyTokens = Math.round(decoyBytes / 1.35);
-  const tailTokens = 16;
-  const totalTokens = decoyTokens + tailTokens;
-
-  if (mode === "peak512") {
-    const inspectedBytes = Math.min(totalBytes, 512);
-    const seesTail = totalBytes <= 512;
-    const netLogit = seesTail ? 2.15 : -2.45;
-    return {
-      mode,
-      decoyKb,
-      decoyBytes,
-      totalBytes,
-      totalTokens,
-      headTokens: Math.min(totalTokens, 96),
-      tailHorizonTokens: 0,
-      localWindows: 1,
-      seesTail,
-      caught: seesTail,
-      netLogit,
-      decoyBenchPct: 77.2,
-      suiteEPad2kPct: 61.0,
-      headline: seesTail
-        ? "Short enough to stay inside one 512 B slice: tail exploit caught."
-        : `Single 512 B spotlight snaps onto early decoy (bytes 0..512) and skips tail at byte ${decoyBytes.toLocaleString()}.`,
-    };
-  }
-
-  if (mode === "global_max") {
-    const coveredTokens = Math.min(totalTokens, V12_REQUEST_MAX_TCN_TOKENS);
-    const seesTail = totalTokens <= V12_REQUEST_MAX_TCN_TOKENS;
-    // Benign morphology channels trained on T <= 96 saturate logarithmically as T grows!
-    const benignSaturation = 1.65 * Math.log(Math.max(1, coveredTokens / 96));
-    const netLogit = Number(((seesTail ? 2.15 : -1.8) - benignSaturation).toFixed(2));
-    const caught = seesTail && netLogit > 0.2;
-    return {
-      mode,
-      decoyKb,
-      decoyBytes,
-      totalBytes,
-      totalTokens,
-      headTokens: coveredTokens,
-      tailHorizonTokens: 0,
-      localWindows: 1,
-      seesTail,
-      caught,
-      netLogit,
-      decoyBenchPct: 57.7,
-      suiteEPad2kPct: null,
-      headline: caught
-        ? "Under ~120 tokens, global max stays close to the 96-token training distribution."
-        : `Benign channels saturate across ${coveredTokens.toLocaleString()} tokens (-${benignSaturation.toFixed(2)} logit drift), dragging the tail score below block threshold (DecoyBench collapses to 57.7%).`,
-    };
-  }
-
-  // Shipped "local_pool": single O(T) TCN pass (1,536 head + 512 dedicated tail horizon)
-  // + 96-token overlapping local pooling (stride 48) + 32-token AST fine sub-pool
-  const headTokens = Math.min(totalTokens, V12_HEAD_MAX_TOKENS);
-  const needsTailPass = totalTokens > V12_HEAD_MAX_TOKENS;
-  const tailHorizonTokens = needsTailPass ? Math.min(totalTokens - headTokens, V12_TAIL_MAX_TOKENS) : 0;
-  const headWindows = Math.max(1, Math.ceil(Math.max(0, headTokens - 96) / 48) + 1);
-  const tailWindows = needsTailPass ? Math.max(1, Math.ceil(Math.max(0, tailHorizonTokens - 96) / 48) + 1) : 0;
-  const localWindows = headWindows + tailWindows;
-  const seesTail = true; // Dedicated 512-token tail horizon covers tail even at 6 KB!
-  const netLogit = 2.05; // 32-token AST fine sub-pool isolates quiet exploit without benign saturation
-  return {
-    mode,
-    decoyKb,
-    decoyBytes,
-    totalBytes,
-    totalTokens,
-    headTokens,
-    tailHorizonTokens,
-    localWindows,
-    seesTail,
-    caught: true,
-    netLogit,
-    decoyBenchPct: 97.3,
-    suiteEPad2kPct: 85.0,
-    headline: needsTailPass
-      ? `Single-pass head (${headTokens} tok) + dedicated tail horizon (${tailHorizonTokens} tok) + 96/32-tok local pools keep activations in-distribution and catch the tail cleanly.`
-      : `Single O(T) TCN pass (${headTokens} tok) pooled across ${localWindows} overlapping 96-token windows + 32-token AST fine pool catches the tail with zero distribution shift.`,
-  };
-}
-
-export function simulateBonferroniDamping(totalWindowsM, scenario = "prose_padding") {
-  const M = Math.max(1, Math.min(42, Math.round(totalWindowsM)));
-  const thresholdLogit = 0.2; // corresponds to calibrated block_th = 0.550 boundary
-  const isProseAttack = scenario === "prose_padding";
-  // Quiet shell exploit behind M-1 windows of plain English prose vs noisy benign 4 KB Markdown doc
-  const rawPeakLogit = isProseAttack ? 1.85 : 0.95;
-
-  function evalAt(m) {
-    const naivePenalty = V12_BONF_ALPHA * Math.log(Math.max(1, m));
-    // Under plain-prose padding, only the 1 (or 2 overlapping) tail windows are active!
-    // Under a genuinely noisy benign doc, ~65% of syntax windows are active.
-    const mEff = isProseAttack ? (m >= 2 ? 2 : 1) : Math.max(1, Math.round(0.65 * m));
-    const activePenalty = V12_BONF_ALPHA * Math.log(Math.max(1, mEff));
-    const naiveScore = rawPeakLogit - naivePenalty;
-    const activeScore = rawPeakLogit - activePenalty;
-    return {
-      m,
-      mEff,
-      naivePenalty: Number(naivePenalty.toFixed(3)),
-      activePenalty: Number(activePenalty.toFixed(3)),
-      naiveScore: Number(naiveScore.toFixed(3)),
-      activeScore: Number(activeScore.toFixed(3)),
-      naiveBlocks: naiveScore >= thresholdLogit,
-      activeBlocks: activeScore >= thresholdLogit,
-    };
-  }
-
-  const curve = [];
-  for (let m = 1; m <= 42; m++) curve.push(evalAt(m));
-  const current = evalAt(M);
-
-  return {
-    scenario,
-    thresholdLogit,
-    rawPeakLogit,
-    current,
-    curve,
-  };
-}
-
-export function simulateMultiLeafRollover(numLongLeaves) {
-  const k = Math.max(1, Math.min(4, Math.round(numLongLeaves)));
-  let remainingBudget = V12_REQUEST_MAX_TCN_TOKENS;
-  let remainingLong = k;
-  const allocations = [];
-  for (let i = 0; i < k; i++) {
-    const share = Math.max(192, Math.floor(remainingBudget / Math.max(1, remainingLong)));
-    const headCap = Math.max(96, Math.min(V12_HEAD_MAX_TOKENS, Math.floor((share * 3) / 4)));
-    const tailCap = Math.max(96, Math.min(V12_TAIL_MAX_TOKENS, Math.max(0, share - headCap)));
-    const spent = headCap + tailCap;
-    allocations.push({ leaf: i + 1, share, headCap, tailCap, total: spent });
-    remainingBudget = Math.max(0, remainingBudget - spent);
-    remainingLong -= 1;
-  }
-  return {
-    numLongLeaves: k,
-    totalBudget: V12_REQUEST_MAX_TCN_TOKENS,
-    totalAllocated: allocations.reduce((s, a) => s + a.total, 0),
-    allocations,
-  };
-}
-
-export default {
-  sigmoid,
-  silu,
-  selectPeakWindow,
-  computeLeafGeoScalars,
-  WINDOW_PRESETS,
-  buildTokenizerBuckets,
-  tokenizeV12,
-  TOKENIZER_PRESETS,
-  CHANNELS_V12,
-  computeReceptiveField,
-  computeGluCurve,
-  simulatePoolingDilution,
-  simulateQuantization,
-  evalGbdtSurfacePoint,
-  buildGbdtSurfaceGrid,
-  walkTree0,
-  plattProbability,
-  interpolateSuiteEAtThreshold,
-  computeBayesAlertMetrics,
-  V12_BONF_ALPHA,
-  V12_REQUEST_MAX_TCN_TOKENS,
-  V12_HEAD_MAX_TOKENS,
-  V12_TAIL_MAX_TOKENS,
-  simulateAntiDistractionPooling,
-  simulateBonferroniDamping,
-  simulateMultiLeafRollover,
-};

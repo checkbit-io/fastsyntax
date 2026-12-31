@@ -1,5 +1,5 @@
-import { EXPERIMENT_DATA } from "./data.js?v=19";
-import sim from "./simulators.js?v=19";
+import { EXPERIMENT_DATA } from "./data.js?v=25";
+import sim from "./simulators.js?v=25";
 
 const d3 = window.d3;
 const DATA = window.EXPERIMENT_DATA || EXPERIMENT_DATA;
@@ -14,7 +14,7 @@ function fmt2(v) {
   return (Math.round((v + Number.EPSILON) * 100) / 100).toFixed(2);
 }
 
-// ── Shared Floating Tooltip ──
+// Shared Floating Tooltip
 const tooltip = d3
   .select("body")
   .append("div")
@@ -38,7 +38,7 @@ function hideTip() {
   tooltip.classed("show", false);
 }
 
-// ── Engine Symbol Helper (colorblind-safe d3.symbol) ──
+// Engine Symbol Helper (colorblind-safe d3.symbol)
 const SHAPE_MAP = {
   circle: d3.symbolCircle,
   diamond: d3.symbolDiamond,
@@ -54,10 +54,10 @@ function inlineSymbolSvg(key, size = 48) {
 }
 
 // =============================================================================
-// FIGURE 1 — The 100-Request Reality Check (D3 Waffle) + Tradeoff Quadrant
+// FIGURE 1: The 100-Request Reality Check (D3 Waffle) + Tradeoff Quadrant
 // =============================================================================
 let fig1View = "waffle"; // "waffle" | "quadrant"
-let fig1Mode = "combined"; // "combined" | "blind_bn" | "suite_a_evasion" | "suite_a_base"
+let fig1Mode = "combined_ae";
 
 function renderFig1Controls() {
   const vt = d3.select("#fig1-view-toggle");
@@ -78,11 +78,13 @@ function renderFig1Controls() {
 
   const ctrl = d3.select("#fig1-overview-controls");
   const modes = [
-    ["combined", "Suites A-C (4,992)"],
+    ["combined_ae", "Combined A-E (14,027)"],
+    ["suites_ac", "Suites A-C (4,992)"],
     ["suite_e", "Cold Blind Suite E (3,675)"],
     ["suite_d", "Cross-Dataset Suite D (5,360)"],
-    ["blind_bn", "Real Web & Bypasses (1,992)"],
-    ["suite_a_evasion", "Disguised Evasions (1,100)"],
+    ["holdout_g", "Blind Holdout G (1,600)"],
+    ["gotestwaf_all", "GoTestWAF All (820)"],
+    ["gotestwaf_pu", "GoTestWAF Plain+URL (585)"],
   ];
   ctrl
     .selectAll("button")
@@ -143,19 +145,18 @@ function renderFig1Waffle(stage, pts) {
       .select(".wc-title")
       .html(
         `${inlineSymbolSvg(d.key, 56)}<span style="color:${d.color}">${d.short}</span>${
-          isTop ? '<span class="wc-badge">#1 BALANCED</span>' : ""
+          isTop ? '<span class="wc-badge">TOP BAL. ACC</span>' : ""
         }`
       );
     card.select(".wc-bal").html(`${d.balAccPct.toFixed(1)}% <span>Bal. Acc</span>`);
 
-    // Attach breakdown tooltip across the entire card
     card
       .on("mouseenter", (evt) =>
         showTip(
           evt,
           `<div class="tt-title" style="color:${d.color}">${d.name}</div>
-           <div class="tt-row"><span>Attacks stopped:</span><strong>${d.atkBlk}/${d.atkTot} (${d.recallPct}%)</strong></div>
-           <div class="tt-row"><span>False alarms:</span><strong>${d.benBlk}/${d.benTot} (${d.fpRatePct}%)</strong></div>
+           <div class="tt-row"><span>Attacks stopped:</span><strong>${d.atkBlk.toLocaleString()}/${d.atkTot.toLocaleString()} (${d.recallPct}%)</strong></div>
+           <div class="tt-row"><span>False alarms:</span><strong>${d.benBlk.toLocaleString()}/${d.benTot.toLocaleString()} (${d.fpRatePct}%)</strong></div>
            <div class="tt-row"><span>Balanced Accuracy:</span><strong>${d.balAccPct.toFixed(2)}%</strong></div>
            <div class="tt-row"><span>F1 Score:</span><strong>${d.f1Pct.toFixed(2)}%</strong></div>
            <div class="tt-sub">Balanced Accuracy = average of % attacks caught and % normal visitors allowed.</div>`
@@ -166,7 +167,8 @@ function renderFig1Waffle(stage, pts) {
 
     const cells100 = d3.range(100);
     const atkSvg = card.select(".wc-atk svg");
-    atkSvg
+    const isInitialWaffle = atkSvg.selectAll("rect").empty();
+    const atkRects = atkSvg
       .selectAll("rect")
       .data(cells100)
       .join("rect")
@@ -174,9 +176,11 @@ function renderFig1Waffle(stage, pts) {
       .attr("y", (i) => 2 + Math.floor(i / 10) * 11.5)
       .attr("width", 9.2)
       .attr("height", 9.2)
-      .attr("rx", 2)
-      .transition(T(360))
-      .delay((i) => (REDUCED_MOTION() ? 0 : i * 2.5))
+      .attr("rx", 2);
+    const atkTarget = isInitialWaffle
+      ? atkRects
+      : atkRects.transition(T(360)).delay((i) => (REDUCED_MOTION() ? 0 : i * 2.5));
+    atkTarget
       .attr("fill", (i) => (i < d.caughtOf100 ? "#10b981" : "rgba(239,68,68,0.18)"))
       .attr("stroke", (i) => (i < d.caughtOf100 ? "#059669" : "rgba(239,68,68,0.55)"))
       .attr("stroke-width", 0.7);
@@ -200,7 +204,7 @@ function renderFig1Waffle(stage, pts) {
       lg.append("stop").attr("offset", "52%").attr("stop-color", "#1e293b");
     }
 
-    benSvg
+    const benRects = benSvg
       .selectAll("rect")
       .data(cells100)
       .join("rect")
@@ -208,9 +212,11 @@ function renderFig1Waffle(stage, pts) {
       .attr("y", (i) => 2 + Math.floor(i / 10) * 11.5)
       .attr("width", 9.2)
       .attr("height", 9.2)
-      .attr("rx", 2)
-      .transition(T(360))
-      .delay((i) => (REDUCED_MOTION() ? 0 : i * 2.5))
+      .attr("rx", 2);
+    const benTarget = isInitialWaffle
+      ? benRects
+      : benRects.transition(T(360)).delay((i) => (REDUCED_MOTION() ? 0 : i * 2.5));
+    benTarget
       .attr("fill", (i) => {
         if (d.hasSubOneFp && i === 0) return `url(#${gradId})`;
         if (!d.hasSubOneFp && i < d.fpOf100) return "#ef4444";
@@ -226,13 +232,13 @@ function renderFig1Waffle(stage, pts) {
       ? `<strong class="good">&lt;1 locked out</strong> (${d.fpRatePct}%)`
       : d.fpOf100 === 0
       ? `<strong class="good">0 locked out</strong> · 100 pass`
-      : `<strong class="${d.fpOf100 <= 6 ? "warn" : "bad"}">${d.fpOf100} locked out</strong> · ${100 - d.fpOf100} pass`;
+      : `<strong class="${d.fpOf100 <= 5 ? "warn" : "bad"}">${d.fpOf100} locked out</strong> · ${100 - d.fpOf100} pass`;
     card.select(".wc-ben .wc-stat").html(fpText);
 
     card
       .select(".wc-foot")
       .text(
-        `${d.atkBlk.toLocaleString()}/${d.atkTot.toLocaleString()} attacks · ${d.benBlk}/${d.benTot.toLocaleString()} false alarms · F1 ${d.f1Pct.toFixed(1)}% · ${d.loadedRamMib} MiB RAM`
+        `${d.atkBlk.toLocaleString()}/${d.atkTot.toLocaleString()} attacks · ${d.benBlk.toLocaleString()}/${d.benTot.toLocaleString()} false alarms · F1 ${d.f1Pct.toFixed(1)}% · ${d.loadedRamMib} MiB RAM`
       );
   });
 }
@@ -267,8 +273,8 @@ function renderFig1Quadrant(stage, pts) {
   const maxFp = Math.max(18, Math.ceil((Math.max(...pts.map((p) => p.fpRatePct)) + 3) / 6) * 6);
   const x = d3.scaleLinear().domain([maxFp, 0]).range([padL, W - padR]);
   const y = d3.scaleLinear().domain([0, 100]).range([H - padB, padT]);
-  // True zero-origin area scale: area strictly proportional to container RAM
-  const r = d3.scaleSqrt().domain([0, 440]).range([0, mob ? 19 : 25]);
+  // True zero-origin area scale: area strictly proportional to loaded container RAM
+  const r = d3.scaleSqrt().domain([0, 450]).range([0, mob ? 19 : 25]);
 
   const grid = svg.select(".q-grid");
   grid
@@ -301,7 +307,7 @@ function renderFig1Quadrant(stage, pts) {
 
   const zones = svg.select(".q-zones");
   zones.html("");
-  const zx = x(7);
+  const zx = x(Math.min(7, maxFp * 0.4));
   const zy = y(100);
   zones
     .append("rect")
@@ -399,7 +405,7 @@ function renderFig1Quadrant(stage, pts) {
   if (!mob) {
     const lx = padL + 44;
     const ly = H - padB - 14;
-    [426, 56, 50].forEach((m) => {
+    [432, 346, 92, 57].forEach((m) => {
       const rr = r(m);
       leg
         .append("circle")
@@ -417,28 +423,40 @@ function renderFig1Quadrant(stage, pts) {
       .attr("fill", "#93a3b8")
       .attr("font-size", 10)
       .attr("font-family", "monospace")
-      .text("Circle area = Container RAM (50 / 56 / 426 MiB)");
+      .text("Circle area = Loaded RAM (57 / 92 / 346 / 432 MiB)");
   }
 
-  // Verified zero-overlap offsets for desktop AND mobile across all modes
   function labelOffset(d) {
-    const rad = Math.max(4, r(d.loadedRamMib));
-    if (mob) {
-      if (d.key === "fastsyntax_v12") return { anchor: "end", dx: -rad - 8, dy: -4 };
-      if (d.key === "modsec_pl1") return { anchor: "start", dx: rad + 6, dy: -18 };
-      if (d.key === "coraza_pl1") return { anchor: "start", dx: rad + 6, dy: 24 };
-      return { anchor: "end", dx: -rad - 6, dy: -4 };
+    const rad = Math.max(5, r(d.loadedRamMib));
+    const px = x(d.fpRatePct);
+    const nearRight = px > W - padR - (mob ? 90 : 155);
+    const nearLeft = px < padL + (mob ? 85 : 140);
+    if (d.key === "fastsyntax_v13_3") {
+      return {
+        anchor: nearRight ? "end" : "start",
+        dx: nearRight ? -rad - 10 : rad + 10,
+        dy: fig1Mode === "holdout_g" ? 20 : -14,
+      };
     }
-    if (fig1Mode === "suite_a_evasion" || fig1Mode === "suite_a_base") {
-      if (d.key === "fastsyntax_v12") return { anchor: "start", dx: rad + 10, dy: 4 };
-      if (d.key === "modsec_pl1") return { anchor: "end", dx: -rad - 10, dy: -12 };
-      if (d.key === "coraza_pl1") return { anchor: "start", dx: 30, dy: 22 };
-      return { anchor: "end", dx: -30, dy: -4 };
+    if (d.key === "alderson_v3") {
+      return {
+        anchor: nearRight ? "end" : "start",
+        dx: nearRight ? -rad - 10 : rad + 10,
+        dy: fig1Mode === "holdout_g" ? -16 : 24,
+      };
     }
-    if (d.key === "fastsyntax_v12") return { anchor: "end", dx: -rad - 10, dy: -4 };
-    if (d.key === "modsec_pl1") return { anchor: "start", dx: rad + 10, dy: -14 };
-    if (d.key === "coraza_pl1") return { anchor: "start", dx: 30, dy: 26 };
-    return { anchor: "end", dx: -30, dy: -4 };
+    if (d.key === "modsec_pl1") {
+      return {
+        anchor: nearLeft ? "start" : "end",
+        dx: nearLeft ? rad + 10 : -rad - 10,
+        dy: -14,
+      };
+    }
+    return {
+      anchor: nearLeft ? "start" : "end",
+      dx: nearLeft ? rad + 10 : -rad - 10,
+      dy: 26,
+    };
   }
 
   const drawOrder = [...pts].reverse();
@@ -464,8 +482,8 @@ function renderFig1Quadrant(stage, pts) {
       showTip(
         evt,
         `<div class="tt-title" style="color:${d.color}">${d.name}</div>
-         <div class="tt-row"><span>Attacks caught:</span><strong>${d.atkBlk}/${d.atkTot} (${d.recallPct}%)</strong></div>
-         <div class="tt-row"><span>False alarms:</span><strong>${d.benBlk}/${d.benTot} (${d.fpRatePct}%)</strong></div>
+         <div class="tt-row"><span>Attacks caught:</span><strong>${d.atkBlk.toLocaleString()}/${d.atkTot.toLocaleString()} (${d.recallPct}%)</strong></div>
+         <div class="tt-row"><span>False alarms:</span><strong>${d.benBlk.toLocaleString()}/${d.benTot.toLocaleString()} (${d.fpRatePct}%)</strong></div>
          <div class="tt-row"><span>Balanced Accuracy:</span><strong>${d.balAccPct.toFixed(2)}%</strong></div>
          <div class="tt-row"><span>Loaded RAM (4w):</span><strong>${d.loadedRamMib} MiB</strong></div>`
       )
@@ -524,9 +542,9 @@ function renderFig1() {
 }
 
 // =============================================================================
-// FIGURE 2 — Live Request Inspector (6 Concrete Highlighted HTTP Requests)
+// FIGURE 2: Live Request Inspector (6 Concrete Highlighted HTTP Requests)
 // =============================================================================
-let fig2Wire = "padding_10kb";
+let fig2Wire = "benign_graphql";
 
 function renderFig2() {
   const ctrl = d3.select("#fig2-wire-controls");
@@ -581,35 +599,42 @@ function renderFig2() {
 }
 
 // =============================================================================
-// FIGURE 3 — Interactive Padding Window Slider + Persistent d3.drag() SVG
+// FIGURE 3: Short-Window + Prefilter Cascade (256-tok) vs. 8,192-Token Full MIL
 // =============================================================================
-let fig3PadKb = 10.0;
+let fig3Mode = "pad_2kb";
+let fig3PadKb = 2.5;
 
 function renderFig3() {
+  const modeCtrl = d3.select("#fig3-mode-controls");
   const slider = document.getElementById("fig3-pad-slider");
+  const sliderLbl = document.getElementById("fig3-pad-label");
   const valEl = document.getElementById("fig3-pad-val");
-  const presets = d3.select("#fig3-pad-presets");
   const banner = d3.select("#fig3-pad-banner");
   const stage = d3.select("#fig3-pad-svg");
   const cardsEl = d3.select("#fig3-pad-cards");
   if (!slider || !valEl || stage.empty()) return;
 
-  const chips = [
-    [2.0, "Small filler (2,048 chars)"],
-    [3.5, "Just inside 4 KB (3,584)"],
-    [4.5, "Past Alderson cutoff (4,608)"],
-    [10.0, "10 KB test (10,240)"],
-    [14.0, "Deeply hidden (14,336)"],
-  ];
+  const modeKeys = Object.keys(sim.CASCADE_MODES);
+  modeCtrl
+    .selectAll("button")
+    .data(modeKeys)
+    .join("button")
+    .attr("class", (k) => `btn ${fig3Mode === k ? "active" : ""}`)
+    .attr("aria-pressed", (k) => (fig3Mode === k ? "true" : "false"))
+    .text((k) => sim.CASCADE_MODES[k].label)
+    .on("click", (_, k) => {
+      fig3Mode = k;
+      fig3PadKb = sim.CASCADE_MODES[k].defaultKb;
+      renderFig3();
+    });
 
   const mob = isMobile();
   const W = mob ? 420 : 780;
-  const H = 136;
+  const H = 202;
   const padL = mob ? 14 : 24;
   const padR = mob ? 14 : 24;
-  const x = d3.scaleLinear().domain([0, 17 * 1024]).range([padL, W - padR]);
+  const x = d3.scaleLinear().domain([0, 12 * 1024]).range([padL, W - padR]).clamp(true);
 
-  // Persistent single-message SVG showing the literal incoming request + 4,096-char Envoy sidecar wall
   let svg = stage.select("svg.fig3-svg");
   if (svg.empty() || Number(svg.attr("data-w")) !== W) {
     stage.html("");
@@ -619,12 +644,12 @@ function renderFig3() {
       .attr("data-w", W)
       .attr("viewBox", `0 0 ${W} ${H}`)
       .attr("role", "img")
-      .attr("aria-label", "Incoming HTTP message showing harmless filler pushing the SQL attack past Alderson's 4,096-character Envoy sidecar cutoff");
+      .attr("aria-label", "Comparison of Alderson v3.0.0 256-token encoder window versus FastSyntax v13.3 8,192-token full-sequence dual-scale MIL");
 
     const defs = svg.append("defs");
     const pat = defs
       .append("pattern")
-      .attr("id", "fig3-filler-hatch")
+      .attr("id", "fig3-decoy-hatch")
       .attr("width", 8)
       .attr("height", 8)
       .attr("patternUnits", "userSpaceOnUse")
@@ -632,46 +657,58 @@ function renderFig3() {
     pat.append("rect").attr("width", 8).attr("height", 8).attr("fill", "#1a2232");
     pat.append("line").attr("x1", 0).attr("y1", 0).attr("x2", 0).attr("y2", 8).attr("stroke", "#273349").attr("stroke-width", 2);
 
-    svg.append("text").attr("x", padL).attr("y", 17).attr("fill", "#cbd5e1").attr("font-size", mob ? 10 : 11.4).attr("font-weight", 700).text(mob ? "INCOMING MESSAGE" : "INCOMING MESSAGE (drag red block)");
+    // Row 1: Incoming HTTP leaf with draggable block
+    svg.append("text").attr("class", "f3-row1-title").attr("x", padL).attr("y", 16).attr("fill", "#cbd5e1").attr("font-size", mob ? 9.8 : 11).attr("font-weight", 700);
+    svg.append("rect").attr("class", "f3-filler-bar").attr("x", x(0)).attr("y", 26).attr("height", 32).attr("rx", 5).attr("fill", "url(#fig3-decoy-hatch)").attr("stroke", "#334155");
+    svg.append("text").attr("class", "f3-filler-lbl").attr("y", 46).attr("text-anchor", "middle").attr("fill", "#94a3b8").attr("font-size", mob ? 8.8 : 10).attr("font-family", "monospace");
 
-    // Filler chunk + attack chunk
-    svg.append("rect").attr("class", "f3-filler-bar").attr("x", x(0)).attr("y", 34).attr("height", 40).attr("rx", 5).attr("fill", "url(#fig3-filler-hatch)").attr("stroke", "#334155");
-    svg.append("text").attr("class", "f3-filler-lbl").attr("y", 58).attr("text-anchor", "middle").attr("fill", "#94a3b8").attr("font-size", mob ? 9.2 : 10.5).attr("font-family", "monospace");
+    // Static leading exploit block used only in suffix mode (prose_camo)
+    const leadG = svg.append("g").attr("class", "f3-lead-exploit").style("display", "none");
+    leadG.append("rect").attr("x", x(0)).attr("y", 26).attr("width", 22).attr("height", 32).attr("rx", 4).attr("fill", "#ef4444").attr("stroke", "#fecaca").attr("stroke-width", 1.5);
+    leadG.append("text").attr("x", x(0) + 11).attr("y", 46).attr("text-anchor", "middle").attr("fill", "#fff").attr("font-size", 9).attr("font-weight", 900).text("!");
 
-    // FastSyntax green spotlight around the attack
-    svg.append("rect").attr("class", "f3-fs-lens").attr("y", 30).attr("height", 48).attr("rx", 7).attr("fill", "rgba(16,185,129,0.16)").attr("stroke", "#10b981").attr("stroke-width", 2);
+    // Row 2: Alderson v3.0.0 256-token neural window (~1 KB) vs 64 KB Stage-1 prefilter
+    svg.append("text").attr("x", padL).attr("y", 88).attr("fill", "#c4b5fd").attr("font-size", mob ? 9 : 10).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "ALDERSON v3: 256-tok neural cap (~1 KB)" : "ALDERSON v3.0.0 NEURAL ENCODER: first 256 tokens (~1 KB) after 64 KB Stage-1 prefilter");
+    svg.append("rect").attr("x", x(0)).attr("y", 95).attr("width", x(12 * 1024) - x(0)).attr("height", 18).attr("rx", 4).attr("fill", "rgba(139,92,246,0.08)").attr("stroke", "#312e81").attr("stroke-dasharray", "3,3");
+    svg.append("rect").attr("class", "f3-ald-win").attr("x", x(0)).attr("y", 95).attr("width", Math.max(18, x(1024) - x(0))).attr("height", 18).attr("rx", 4).attr("fill", "rgba(139,92,246,0.34)").attr("stroke", "#8b5cf6").attr("stroke-width", 1.8);
+    svg.append("text").attr("class", "f3-ald-rest").attr("x", x(1024) + 8).attr("y", 107).attr("fill", "#94a3b8").attr("font-size", mob ? 8.4 : 9.4).attr("font-family", "monospace").text(mob ? "Stage-1 rules only past 256 tok" : "Past ~256 tokens: relies strictly on Stage-1 prefilter / rules");
 
-    // 4,096-char vertical cutoff wall (actual envoy-alderson.yaml max_request_bytes)
-    const cutX = x(4096);
-    svg.append("line").attr("class", "f3-cut-line").attr("x1", cutX).attr("x2", cutX).attr("y1", 24).attr("y2", 96).attr("stroke-width", 2).attr("stroke-dasharray", "4,3");
-    svg.append("text").attr("class", "f3-cut-lbl").attr("x", mob ? cutX + 6 : cutX + 4).attr("y", 17).attr("text-anchor", "start").attr("font-size", 9.8).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "4,096 cutoff" : "Alderson stops here (4,096 chars)");
+    // Row 3: FastSyntax v13.3 8,192-token full-sequence DS-GLU-TCN + 16-tok micro-spans
+    svg.append("text").attr("x", padL).attr("y", 136).attr("fill", "#6ee7b7").attr("font-size", mob ? 9 : 10).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "FASTSYNTAX v13.3: 8,192-tok full-sequence MIL" : "FASTSYNTAX v13.3: single-pass 8,192-token Symmetric DS-GLU-TCN + 16-token micro-spans");
+    svg.append("rect").attr("class", "f3-fs-full").attr("x", x(0)).attr("y", 143).attr("width", x(12 * 1024) - x(0)).attr("height", 18).attr("rx", 4).attr("fill", "rgba(16,185,129,0.18)").attr("stroke", "#10b981").attr("stroke-width", 1.6);
+    svg.append("rect").attr("class", "f3-fs-micro").attr("y", 140).attr("height", 24).attr("rx", 4).attr("fill", "rgba(16,185,129,0.42)").attr("stroke", "#34d399").attr("stroke-width", 2);
 
-    // Draggable Attack Block
+    // Vertical 256-token encoder horizon line
+    const cutX = x(1024);
+    svg.append("line").attr("class", "f3-cut-line").attr("x1", cutX).attr("x2", cutX).attr("y1", 25).attr("y2", 118).attr("stroke-width", 1.8).attr("stroke-dasharray", "4,3");
+    svg.append("text").attr("class", "f3-cut-tag").attr("x", cutX + 6).attr("y", 72).attr("fill", "#fca5a5").attr("font-size", 8.8).attr("font-weight", 700).attr("font-family", "monospace").text(mob ? "← 256-tok cap" : "← 256-tok encoder cap");
+
+    // Draggable handle (red exploit block in prefix modes; slate suffix handle in suffix mode)
     const dragG = svg.append("g").attr("class", "f3-drag").style("cursor", "ew-resize");
-    dragG.append("rect").attr("x", -16).attr("y", 26).attr("width", 56).attr("height", 56).attr("fill", "transparent");
-    dragG.append("rect").attr("x", 0).attr("y", 34).attr("width", 22).attr("height", 40).attr("rx", 4).attr("fill", "#ef4444").attr("stroke", "#fecaca").attr("stroke-width", 1.5);
-    dragG.append("text").attr("x", 11).attr("y", 58).attr("text-anchor", "middle").attr("fill", "#fff").attr("font-size", 10).attr("font-weight", 900).text("↔");
-
-    svg.append("text").attr("class", "f3-trig-lbl").attr("y", 94).attr("text-anchor", "middle").attr("fill", "#fca5a5").attr("font-size", 10.2).attr("font-weight", 700).attr("font-family", "monospace");
+    dragG.append("rect").attr("x", -14).attr("y", 20).attr("width", 50).attr("height", 44).attr("fill", "transparent");
+    dragG.append("rect").attr("class", "f3-drag-box").attr("x", 0).attr("y", 26).attr("width", 20).attr("height", 32).attr("rx", 4).attr("fill", "#ef4444").attr("stroke", "#fecaca").attr("stroke-width", 1.5);
+    dragG.append("text").attr("x", 10).attr("y", 46).attr("text-anchor", "middle").attr("fill", "#fff").attr("font-size", 10).attr("font-weight", 900).text("↔");
 
     const ax = svg
       .append("g")
-      .attr("transform", `translate(0, 108)`)
+      .attr("transform", `translate(0, 174)`)
       .call(
         d3
           .axisBottom(x)
-          .tickValues([0, 4096, 8192, 12288, 16384])
-          .tickFormat((b) => (b === 0 ? "0" : `${b.toLocaleString()} chars`))
+          .tickValues([0, 1024, 4096, 8192, 12288])
+          .tickFormat((b) => (b === 0 ? "0" : `${Math.round(b / 1024)} KB`))
       );
     ax.selectAll("path, line").attr("stroke", "#334155");
-    ax.selectAll("text").attr("fill", "#93a3b8").attr("font-size", mob ? 9 : 10).attr("font-family", "monospace");
+    ax.selectAll("text").attr("fill", "#93a3b8").attr("font-size", mob ? 8.5 : 9.6).attr("font-family", "monospace");
 
     dragG.call(
       d3
         .drag()
         .container(svg.node())
         .on("drag", (event) => {
-          const bytes = Math.max(0, Math.min(16 * 1024, x.invert(event.x) - 16));
+          const isSuf = sim.CASCADE_MODES[fig3Mode].layout === "suffix";
+          const rawX = isSuf ? event.x - 24 : event.x - 10;
+          const bytes = Math.max(0, Math.min(11.5 * 1024, x.invert(rawX)));
           const snapped = Math.round((bytes / 1024) * 2) / 2;
           if (snapped !== fig3PadKb) {
             fig3PadKb = snapped;
@@ -683,108 +720,141 @@ function renderFig3() {
 
   function updateInPlace() {
     slider.value = fig3PadKb;
-    const s = sim.simulatePaddingWindow(fig3PadKb);
-    valEl.textContent = `${s.padBytes.toLocaleString()} chars`;
+    const s = sim.simulateWindowCascade(fig3PadKb, fig3Mode);
+    if (sliderLbl) sliderLbl.textContent = s.mode.sliderLabel;
+    valEl.textContent = s.isSuffix
+      ? `${s.padBytes.toLocaleString()} bytes (~${s.estSuffixTokens.toLocaleString()} prose tokens after exploit)`
+      : `${s.padBytes.toLocaleString()} bytes (~${s.estAldTokensBefore.toLocaleString()} tokens ahead)`;
 
-    presets
-      .selectAll("button")
-      .data(chips)
-      .join("button")
-      .attr("class", (d) => `btn ${Math.abs(fig3PadKb - d[0]) < 0.05 ? "active" : ""}`)
-      .attr("aria-pressed", (d) => (Math.abs(fig3PadKb - d[0]) < 0.05 ? "true" : "false"))
-      .text((d) => d[1])
-      .on("click", (_, d) => {
-        fig3PadKb = d[0];
-        updateInPlace();
-      });
+    const cutCol = s.aldWithinWindow ? "#8b5cf6" : "#ef4444";
+    svg.select(".f3-cut-line").attr("stroke", cutCol);
+    svg.select(".f3-cut-tag").attr("fill", s.aldWithinWindow ? "#c4b5fd" : "#fca5a5");
 
-    if (s.fixedSeesPayload) {
-      banner
-        .classed("vb-warn", false)
-        .html(
-          `With <strong>${s.padBytes.toLocaleString()} filler letters</strong>, the SQL attack starts at character <strong>${s.triggerOffset.toLocaleString()}</strong>. That is still before Alderson's 4,096-character sidecar cutoff, so <strong>all four firewalls see the attack and block it (403)</strong>.`
+    if (s.isSuffix) {
+      svg
+        .select(".f3-row1-title")
+        .text(
+          mob
+            ? "EXPLOIT FIRST + PROSE SUFFIX (drag edge)"
+            : "INCOMING HTTP FIELD: exploit FIRST at byte 0 + polite prose suffix (drag handle to grow suffix)"
         );
+      svg.select(".f3-lead-exploit").style("display", null);
+      const startX = x(0) + 22;
+      const endX = Math.max(startX + 4, Math.min(W - padR - 20, x(24 + s.padBytes)));
+      const fillerW = Math.max(6, endX - startX);
+      svg.select(".f3-filler-bar").attr("x", startX).attr("width", fillerW);
+      const fillerTxt =
+        fillerW >= 290
+          ? `${s.mode.fillerLabel} (${s.padBytes.toLocaleString()} B)`
+          : fillerW >= 88
+          ? `${s.padBytes.toLocaleString()} B prose`
+          : "";
+      svg
+        .select(".f3-filler-lbl")
+        .attr("x", startX + fillerW / 2)
+        .attr("opacity", fillerTxt ? 1 : 0)
+        .text(fillerTxt);
+      svg.select(".f3-drag").attr("transform", `translate(${endX}, 0)`);
+      svg.select(".f3-drag-box").attr("fill", "#475569").attr("stroke", "#cbd5e1");
+
+      const microW = mob ? 28 : 40;
+      svg.select(".f3-fs-micro").attr("x", x(0)).attr("width", microW);
     } else {
-      banner
-        .classed("vb-warn", true)
-        .html(
-          `With <strong>${s.padBytes.toLocaleString()} filler letters</strong>, the SQL attack is pushed to character <strong>${s.triggerOffset.toLocaleString()}</strong>, past Alderson's 4,096-character sidecar cutoff. <strong>Alderson receives only harmless "aaaa..." and lets it through (200 OK).</strong> ModSecurity and Coraza buffer all ${s.totalBytes.toLocaleString()} characters to catch it, while FastSyntax skips straight past the filler and blocks it in under a millisecond.`
+      svg
+        .select(".f3-row1-title")
+        .text(
+          mob
+            ? "INCOMING LEAF (drag red block)"
+            : "INCOMING HTTP FIELD / BODY (drag red payload block across 0 to 12 KB)"
         );
+      svg.select(".f3-lead-exploit").style("display", "none");
+      const trigX = x(s.triggerOffset);
+      const fillerW = Math.max(8, trigX - x(0));
+      svg.select(".f3-filler-bar").attr("x", x(0)).attr("width", fillerW);
+      const fillerTxt =
+        fillerW >= 320
+          ? `${s.mode.fillerLabel} (${s.padBytes.toLocaleString()} B)`
+          : fillerW >= 86
+          ? `${s.padBytes.toLocaleString()} B filler`
+          : "";
+      svg
+        .select(".f3-filler-lbl")
+        .attr("x", x(0) + fillerW / 2)
+        .attr("opacity", fillerTxt ? 1 : 0)
+        .text(fillerTxt);
+
+      const dragX = Math.min(W - padR - 20, trigX);
+      svg.select(".f3-drag").attr("transform", `translate(${dragX}, 0)`);
+      svg.select(".f3-drag-box").attr("fill", "#ef4444").attr("stroke", "#fecaca");
+
+      const microW = mob ? 28 : 40;
+      const microX = Math.max(x(0), Math.min(dragX - (microW - 20) / 2, W - padR - microW));
+      svg.select(".f3-fs-micro").attr("x", microX).attr("width", microW);
     }
 
-    const trigX = x(s.triggerOffset);
-    const fillerW = Math.max(8, trigX - x(0));
-    const cutCol = s.fixedSeesPayload ? "#475569" : "#ef4444";
+    banner
+      .classed("vb-warn", s.aldEvaded)
+      .html(
+        `<strong>${s.mode.label}</strong> (${s.mode.suiteRef}): <strong>FastSyntax v13.3 catches ${s.mode.fsMeasured.toFixed(1)}%</strong> vs. <strong>Alderson v3.0.0 at ${s.mode.aldMeasured.toFixed(1)}%</strong> and <strong>ModSecurity PL1 at ${s.mode.msMeasured.toFixed(1)}%</strong>. ${s.mode.summary}`
+      );
 
-    svg.select(".f3-cut-line").attr("stroke", cutCol);
-    svg.select(".f3-cut-lbl").attr("fill", s.fixedSeesPayload ? "#94a3b8" : "#fca5a5");
-    svg.select(".f3-filler-bar").attr("width", fillerW);
-    svg
-      .select(".f3-filler-lbl")
-      .attr("x", x(0) + fillerW / 2)
-      .attr("opacity", fillerW > 115 ? 1 : 0)
-      .text(`Harmless filler ("aaaa..." × ${s.padBytes.toLocaleString()})`);
+    let fsBoxHtml = "";
+    if (s.isSuffix) {
+      fsBoxHtml = `Exploit starts at token ~6 / 8,192: <mark class="hl-attack">${s.mode.payloadSample}</mark> activates a local 16-token micro-span at the front, while the bounded FiLM genre gate (<code>[0.5, 1.5]</code>) prevents the ${s.padBytes.toLocaleString()} B polite prose suffix from muting it.`;
+    } else if (fig3Mode === "unicode_tr39") {
+      fsBoxHtml = `Token position ~${s.estFsTokensBefore.toLocaleString()} / 8,192: Stage 1 folds cross-script homoglyphs and fullwidth operators while injecting unforgeable <code>[TR39_FOLDED]</code> and <code>[BIDI_CTRL]</code> tags right beside <mark class="hl-attack">${s.mode.payloadSample}</mark> inside a 16-token micro-span.`;
+    } else {
+      fsBoxHtml = `Token position ~${s.estFsTokensBefore.toLocaleString()} / 8,192: <mark class="hl-attack">${s.mode.payloadSample}</mark> stays inside the full-sequence neural horizon and activates a local 16-token micro-span. Tradeoff: scanning all tokens costs 7.25 ms p50 on 8-14 KB Holdout G docs.`;
+    }
 
-    const lensW = mob ? 48 : 66;
-    const lensX = Math.max(x(0), Math.min(trigX - 18, W - padR - lensW));
-    svg.select(".f3-fs-lens").attr("x", lensX).attr("width", lensW);
+    let aldBoxHtml = "";
+    if (s.aldMechanism === "in_window_caught") {
+      aldBoxHtml = s.isSuffix
+        ? `Minimal trailing prose (${s.padBytes.toLocaleString()} B): <mark class="hl-attack">${s.mode.payloadSample}</mark> dominates the 256-token window so both Stage-1 and the neural encoder score it cleanly.`
+        : `Inside the 256-token encoder window: both Stage-1 and the neural encoder inspect <mark class="hl-attack">${s.mode.payloadSample}</mark>.`;
+    } else if (s.aldMechanism === "suffix_dilution") {
+      aldBoxHtml = `Inside the 256-token window (not prefix-truncated), yet diluted by trailing text: ${s.padBytes.toLocaleString()} B of polite billing prose after <mark class="hl-attack">${s.mode.payloadSample}</mark> pulls down whole-window and prefilter suspiciousness (41.7% caught across all 60 Suite A variants).`;
+    } else if (s.aldMechanism === "homoglyph_subword") {
+      aldBoxHtml = `Inside the 256-token window (not truncated at ${s.padBytes.toLocaleString()} B), yet still evaded: cross-script Cyrillic/Greek homoglyphs, fullwidth operators, and BiDi controls (<mark class="hl-attack">${s.mode.payloadSample}</mark>) bypass ASCII Stage-1 rules and shatter standard subwords (36.0% caught on Blind Holdout G).`;
+    } else if (s.aldMechanism === "homoglyph_plus_truncated") {
+      aldBoxHtml = `Double barrier at ${s.padBytes.toLocaleString()} B: cross-script homoglyphs and BiDi controls evade ASCII Stage-1 rules, and past ~256 tokens the ONNX encoder truncates before <mark class="hl-attack">${s.mode.payloadSample}</mark>. Tradeoff credit: this cascade gives Alderson v3.0.0 a 1.35 ms p50 and 0.0% FPR (0/700) on Holdout G.`;
+    } else {
+      aldBoxHtml = `Past token 256 (~1 KB): quiet payloads that skip Stage-1 rules fall past the 256-token ONNX encoder cap before reaching <mark class="hl-attack">${s.mode.payloadSample}</mark>. Tradeoff credit: this exact cascade gives Alderson v3.0.0 a 1.35 ms p50 and 0.0% FPR (0/700) on Blind Holdout G.`;
+    }
 
-    const dragX = Math.min(W - padR - 22, trigX);
-    svg.select(".f3-drag").attr("transform", `translate(${dragX}, 0)`);
-
-    const lblClamp = mob ? 82 : 108;
-    svg
-      .select(".f3-trig-lbl")
-      .attr("x", Math.max(lblClamp, Math.min(W - lblClamp, dragX + 11)))
-      .text(`SQL attack (char ${s.triggerOffset.toLocaleString()})`);
-
-    // Literal 2x2 grid showing what ALL FOUR firewalls actually receive
     if (!cardsEl.empty()) {
-      const fullHtml = `{"pad":"<span style="color:#94a3b8">aaaa...(${s.padBytes.toLocaleString()} a's)...aaaa</span>","q":"1<mark class="hl-attack">' UNION SELECT 1,2,3--</mark>"}`;
-
-      const aldHtml = s.fixedSeesPayload
-        ? fullHtml
-        : `{"pad":"<span style="color:#94a3b8">aaaa...(4,088 a's)...aaaaaaaaaa</span><br/><span class="pc-cutoff">✂ CUT OFF AT 4,096 CHARS (attack was never copied!)</span>`;
-
-      const fsHtml =
-        s.padBytes > 0
-          ? `<span style="color:#94a3b8">[skipped ${Math.max(0, s.padBytes - 32).toLocaleString()} filler chars]</span> ...aaaa","q":"1<mark class="hl-attack">' UNION SELECT 1,2,3--</mark>"}`
-          : `{"pad":"","q":"1<mark class="hl-attack">' UNION SELECT 1,2,3--</mark>"}`;
-
       cardsEl.html(`
-        <div class="pad-card ${s.fixedSeesPayload ? "pc-catch" : "pc-miss"}">
-          <div class="pc-head">
-            <span class="pc-name">${inlineSymbolSvg("alderson", 46)} What Alderson receives</span>
-            <span class="pc-status" style="color:${s.fixedSeesPayload ? "var(--good)" : "var(--bad)"}">${
-              s.fixedSeesPayload ? "✓ BLOCKED (403)" : "✗ MISSED (200 OK)"
-            }</span>
-          </div>
-          <div class="pc-sub">Envoy sidecar stops copying after 4,096 characters to cap hop cost.</div>
-          <div class="pc-box">${aldHtml}</div>
-        </div>
         <div class="pad-card pc-catch">
           <div class="pc-head">
-            <span class="pc-name">${inlineSymbolSvg("modsec_pl1", 46)} What ModSecurity receives</span>
-            <span class="pc-status" style="color:var(--good)">✓ BLOCKED (403)</span>
+            <span class="pc-name">${inlineSymbolSvg("fastsyntax_v13_3", 46)} FastSyntax v13.3 (8,192-tok Full-Sequence MIL)</span>
+            <span class="pc-status" style="color:var(--good)">Measured: ${s.mode.fsMeasured.toFixed(1)}% caught</span>
           </div>
-          <div class="pc-sub">Buffers the entire body (up to 131,072 chars) and runs regexes across all filler.</div>
-          <div class="pc-box">${fullHtml}</div>
+          <div class="pc-sub">1,024-BPE + Symmetric DS-GLU-TCN + 16-token micro-spans + bounded FiLM genre gate.</div>
+          <div class="pc-box">${fsBoxHtml}</div>
         </div>
-        <div class="pad-card pc-catch">
+        <div class="pad-card ${s.aldEvaded ? "pc-miss" : "pc-catch"}">
           <div class="pc-head">
-            <span class="pc-name">${inlineSymbolSvg("coraza_pl1", 46)} What Coraza receives</span>
-            <span class="pc-status" style="color:var(--good)">✓ BLOCKED (403)</span>
+            <span class="pc-name">${inlineSymbolSvg("alderson_v3", 46)} Alderson v3.0.0 (64 KB Prefilter -> 256-tok Encoder)</span>
+            <span class="pc-status" style="color:${s.aldEvaded ? "var(--warn)" : "var(--good)"}">Measured: ${s.mode.aldMeasured.toFixed(1)}% caught</span>
           </div>
-          <div class="pc-sub">Buffers all ${s.totalBytes.toLocaleString()} chars inside WebAssembly (up to 131,072 chars · 421.1 MiB Envoy V8 RAM).</div>
-          <div class="pc-box">${fullHtml}</div>
+          <div class="pc-sub">Fast 131 KB prefilter + Stage-1 rules over 64 KB; 34.56 MiB ONNX encoder capped at 256 tokens.</div>
+          <div class="pc-box">${aldBoxHtml}</div>
         </div>
-        <div class="pad-card pc-catch">
+        <div class="pad-card">
           <div class="pc-head">
-            <span class="pc-name">${inlineSymbolSvg("fastsyntax_v12", 46)} What FastSyntax receives</span>
-            <span class="pc-status" style="color:var(--good)">✓ BLOCKED (403)</span>
+            <span class="pc-name">${inlineSymbolSvg("modsec_pl1", 46)} ModSecurity PL1 (CRS 4.32.0)</span>
+            <span class="pc-status" style="color:var(--accent)">Measured: ${s.mode.msMeasured.toFixed(1)}% caught</span>
           </div>
-          <div class="pc-sub">Scans up to 131,072 chars in-process and locks onto the densest syntax region without copying filler.</div>
-          <div class="pc-box">${fsHtml}</div>
+          <div class="pc-sub">Scans the full body up to 128 KB with hand-written regexes.</div>
+          <div class="pc-box">No neural truncation cliff, so explicit patterns still match deep in long fields. Tradeoff: 28.6% FPR on Blind Holdout G (100% FP on 6 KB HTML emails and 8 KB access logs).</div>
+        </div>
+        <div class="pad-card">
+          <div class="pc-head">
+            <span class="pc-name">${inlineSymbolSvg("coraza_pl1", 46)} Coraza PL1 (CRS 4.14.0, Envoy Wasm)</span>
+            <span class="pc-status" style="color:var(--accent)">Measured: ${s.mode.corMeasured.toFixed(1)}% caught</span>
+          </div>
+          <div class="pc-sub">Full-body regex evaluation inside four Envoy V8 WebAssembly VMs (up to 128 KiB).</div>
+          <div class="pc-box">Matches full-body patterns up to 131,072 B (returns HTTP 413 above 128 KiB), at 29.0% FPR on Holdout G and 431.6 MiB loaded RAM.</div>
         </div>
       `);
     }
@@ -798,7 +868,7 @@ function renderFig3() {
 }
 
 // =============================================================================
-// FIGURE 4 — Interactive Step-by-Step Pipeline Tracer (D3 Animated Flow)
+// FIGURE 4: Interactive Step-by-Step Pipeline Tracer (D3 Animated Flow)
 // =============================================================================
 let fig4Scen = "normal_checkout";
 let fig4AnimatedOnce = false;
@@ -825,7 +895,6 @@ function renderFig4(animateOrb = true) {
       renderFig4(true);
     });
 
-  // Replay button for watching the packet animation again anytime
   ctrl
     .selectAll("button.replay-btn")
     .data(["replay"])
@@ -849,20 +918,19 @@ function renderFig4(animateOrb = true) {
   svgStage.html("");
 
   if (!mob) {
-    const W = 780,
-      H = 216;
+    const W = 780;
+    const H = 216;
     const svg = svgStage
       .append("svg")
       .attr("viewBox", `0 0 ${W} ${H}`)
       .attr("role", "img")
-      .attr("aria-label", "FastSyntax 5-stage pipeline request tracer");
+      .attr("aria-label", "FastSyntax v13.3 5-stage pipeline request tracer");
 
     const xs = [14, 170, 326, 482, 638];
-    const boxW = 128,
-      boxH = 92,
-      boxY = 64;
+    const boxW = 128;
+    const boxH = 92;
+    const boxY = 64;
 
-    // Connecting arrows between stages
     for (let i = 0; i < 4; i++) {
       const active = i < sc.stopStage;
       const col = active ? "#38bdf8" : "#263042";
@@ -883,7 +951,6 @@ function renderFig4(animateOrb = true) {
         .attr("fill", col);
     }
 
-    // 5 Stage Cards
     sim.PIPELINE_STAGES.forEach((st, idx) => {
       const step = sc.steps[idx];
       const col = stateColor(step.state);
@@ -949,9 +1016,9 @@ function renderFig4(animateOrb = true) {
           .attr("y", boxY + 72)
           .attr("text-anchor", "middle")
           .attr("fill", fastHit ? "#64748b" : "#e2e8f0")
-          .attr("font-size", 9.5)
+          .attr("font-size", 9.3)
           .attr("font-weight", 700)
-          .text("127 KB Neural Net");
+          .text("121.8 KB v13.3 ML");
       } else {
         g.append("text")
           .attr("x", xs[idx] + 10)
@@ -964,7 +1031,7 @@ function renderFig4(animateOrb = true) {
           .attr("x", xs[idx] + 10)
           .attr("y", boxY + 60)
           .attr("fill", "#93a3b8")
-          .attr("font-size", 9.4)
+          .attr("font-size", 9.2)
           .text(st.sub);
         const badge =
           step.state === "passed"
@@ -987,9 +1054,7 @@ function renderFig4(animateOrb = true) {
       }
     });
 
-    // Terminal exit / verdict badges for ALL 5 scenarios (clean non-overlapping arrows!)
     if (sc.earlyExit === "fast_gate") {
-      // Arc terminates cleanly at LEFT edge of badge (x=660, y=24) with arrowhead
       svg
         .append("path")
         .attr("d", `M ${xs[3] + 64} ${boxY} Q ${xs[3] + 92} 24 ${xs[4] + 16} 24`)
@@ -1035,7 +1100,6 @@ function renderFig4(animateOrb = true) {
       svg.append("text").attr("x", pillX + 64).attr("y", boxY + boxH + 36).attr("text-anchor", "middle").attr("fill", fg).attr("font-size", 10).attr("font-weight", 700).attr("font-family", "monospace").text(txt);
     }
 
-    // Animated D3 Packet Orb visiting each stage sequentially before taking the exit arc
     const orbCol = sc.is_attack ? "#ef4444" : "#10b981";
     const endX = sc.earlyExit === "fast_gate" ? xs[4] + 18 : xs[sc.stopStage] + boxW / 2;
     const endY = sc.earlyExit === "fast_gate" ? 24 : boxY - 12;
@@ -1064,14 +1128,13 @@ function renderFig4(animateOrb = true) {
       }
     }
   } else {
-    // Mobile vertical stepper with downward arrows AND explicit status badges
-    const W = 360,
-      H = 382;
+    const W = 360;
+    const H = 382;
     const svg = svgStage
       .append("svg")
       .attr("viewBox", `0 0 ${W} ${H}`)
       .attr("role", "img")
-      .attr("aria-label", "FastSyntax 5-stage pipeline request tracer");
+      .attr("aria-label", "FastSyntax v13.3 5-stage pipeline request tracer");
     sim.PIPELINE_STAGES.forEach((st, idx) => {
       const y = 10 + idx * 74;
       const step = sc.steps[idx];
@@ -1098,7 +1161,7 @@ function renderFig4(animateOrb = true) {
           ? "OK ↓"
           : "SKIPPED";
       g.append("text").attr("x", W - 22).attr("y", y + 22).attr("text-anchor", "end").attr("fill", col).attr("font-size", 9.6).attr("font-weight", 700).attr("font-family", "monospace").text(statusLbl);
-      g.append("text").attr("x", 22).attr("y", y + 41).attr("fill", "#cbd5e1").attr("font-size", 10).text(step.state === "early_allow" ? "Fast Gate (<1 µs): Neural Net skipped" : st.sub);
+      g.append("text").attr("x", 22).attr("y", y + 41).attr("fill", "#cbd5e1").attr("font-size", 10).text(step.state === "early_allow" ? "Fast Gate (<1 µs): 121.8 KB ML skipped" : st.sub);
     });
   }
 
@@ -1126,9 +1189,10 @@ function renderFig4(animateOrb = true) {
 }
 
 // =============================================================================
-// FIGURE 5 — D3 Sorted Horizontal Dumbbell / Dot-and-Gap Breakdown Chart
+// FIGURE 5: D3 Sorted Horizontal Dumbbell / Dot-and-Gap Breakdown Chart
 // =============================================================================
-let fig5View = "nemesida";
+let fig5View = "suite_e";
+let fig5Compare = "modsec_pl1"; // "modsec_pl1" | "alderson_v3"
 let fig5HighlightEngine = null;
 
 function renderFig5() {
@@ -1141,10 +1205,12 @@ function renderFig5() {
   const tabs = [
     ["suite_e", "Cold Blind Suite E (3,675)"],
     ["suite_d", "Cross-Dataset Suite D (5,360)"],
-    ["nemesida", "Unseen Bypasses: Nemesida (339)"],
-    ["wcp2026", "Industry Corpus: WCP-2026 (1,400)"],
-    ["blazehttp", "Real Browser Traffic: BlazeHTTP (1,653)"],
-    ["mutators", "Disguised Evasions: 10 Tricks (600)"],
+    ["holdout_g", "Blind Holdout G (1,600)"],
+    ["gotestwaf", "GoTestWAF External (820)"],
+    ["nemesida", "Nemesida Bypasses (339)"],
+    ["wcp2026", "WCP-2026 Corpus (1,400)"],
+    ["blazehttp", "BlazeHTTP Web (1,653)"],
+    ["mutators", "10 Evasion Tricks (600)"],
     ["suite_a_core", "APIs, Docs & Base Attacks (1,000)"],
   ];
   ctrl
@@ -1159,7 +1225,9 @@ function renderFig5() {
       renderFig5();
     });
 
-  // Interactive Legend Bar with clear Reset Filter cue
+  const cmpStyle = sim.ENGINE_STYLE[fig5Compare];
+  const cmpRibbonCol = fig5Compare === "alderson_v3" ? "#8b5cf6" : "#f59e0b";
+
   leg.html(`
     <div class="legend-engines">
       ${sim.ENGINE_ORDER.map((ek) => {
@@ -1176,12 +1244,17 @@ function renderFig5() {
     </div>
     <div class="legend-ribbons">
       <span><i class="rib-swatch" style="background:#10b981"></i>FastSyntax ahead</span>
-      <span><i class="rib-swatch" style="background:#f59e0b"></i>ModSecurity ahead</span>
+      <span><i class="rib-swatch" style="background:${cmpRibbonCol}"></i>${cmpStyle.short} ahead</span>
+      <button type="button" class="legend-chip" data-toggle-cmp="1" style="border-color:#334155">
+        Ribbon vs: <strong>${cmpStyle.short}</strong> ⇄
+      </button>
     </div>
   `);
   leg.selectAll(".legend-chip").on("click", function () {
     if (this.dataset.reset) {
       fig5HighlightEngine = null;
+    } else if (this.dataset.toggleCmp) {
+      fig5Compare = fig5Compare === "modsec_pl1" ? "alderson_v3" : "modsec_pl1";
     } else {
       const ek = this.dataset.ek;
       fig5HighlightEngine = fig5HighlightEngine === ek ? null : ek;
@@ -1189,14 +1262,13 @@ function renderFig5() {
     renderFig5();
   });
 
-  const sections = sim.getBreakdownSections(DATA, fig5View);
+  const sections = sim.getBreakdownSections(DATA, fig5View, fig5Compare);
   const mob = isMobile();
   const W = mob ? 380 : 780;
   const rowH = mob ? 54 : 34;
   const sumH = mob ? 58 : 38;
   const secHeadH = 44;
   const secGap = 24;
-  // Clean non-colliding horizontal columns: labels end at 222, right-aligned n ends at 256, track starts at 268!
   const x0 = mob ? 14 : 268;
   const x1 = mob ? 366 : 668;
 
@@ -1215,10 +1287,10 @@ function renderFig5() {
     .append("svg")
     .attr("viewBox", `0 0 ${W} ${totalH}`)
     .attr("role", "img")
-    .attr("aria-label", "Category-by-category dumbbell comparison across all four firewalls");
+    .attr("aria-label", "Category-by-category dumbbell comparison across all four primary firewalls");
 
   let curY = 10;
-  const drawZOrder = ["alderson", "coraza_pl1", "modsec_pl1", "fastsyntax_v12"];
+  const drawZOrder = ["coraza_pl1", "modsec_pl1", "alderson_v3", "fastsyntax_v13_3"];
 
   sections.forEach((sec, si) => {
     if (si > 0) {
@@ -1318,7 +1390,7 @@ function renderFig5() {
           .attr("x", 14)
           .attr("y", curY + 16)
           .attr("fill", r.isSummary ? "#ffffff" : "#e2e8f0")
-          .attr("font-size", 10.8)
+          .attr("font-size", 10.6)
           .attr("font-weight", r.isSummary ? 700 : 600)
           .text(`${r.label} (n=${r.n})`);
       } else {
@@ -1327,9 +1399,9 @@ function renderFig5() {
           .attr("y", trackY + 4)
           .attr("text-anchor", "end")
           .attr("fill", r.isSummary ? "#ffffff" : "#dbe4ef")
-          .attr("font-size", r.isSummary ? 11.4 : 11.2)
+          .attr("font-size", r.isSummary ? 11 : 11)
           .attr("font-weight", r.isSummary ? 700 : 500)
-          .text(r.label);
+          .text(r.label.length > 34 ? r.label.slice(0, 32) + "..." : r.label);
         g.append("text")
           .attr("x", 256)
           .attr("y", trackY + 3.5)
@@ -1348,13 +1420,13 @@ function renderFig5() {
         .attr("stroke", "#243044")
         .attr("stroke-width", 1.4);
 
-      const fsPct = r.cells.fastsyntax_v12.pct;
-      const msPct = r.cells.modsec_pl1.pct;
-      if (Math.abs(fsPct - msPct) >= 0.4) {
-        const ribCol = r.advantage > 0 ? "#10b981" : "#f59e0b";
+      const fsPct = r.cells.fastsyntax_v13_3.pct;
+      const cmpPct = r.cells[fig5Compare].pct;
+      if (Math.abs(fsPct - cmpPct) >= 0.4) {
+        const ribCol = r.advantage > 0 ? "#10b981" : cmpRibbonCol;
         g.append("line")
-          .attr("x1", x(Math.min(fsPct, msPct)))
-          .attr("x2", x(Math.max(fsPct, msPct)))
+          .attr("x1", x(Math.min(fsPct, cmpPct)))
+          .attr("x2", x(Math.max(fsPct, cmpPct)))
           .attr("y1", trackY)
           .attr("y2", trackY)
           .attr("stroke", ribCol)
@@ -1375,7 +1447,7 @@ function renderFig5() {
         const st = sim.ENGINE_STYLE[ek];
         const dim = fig5HighlightEngine && fig5HighlightEngine !== ek;
         g.append("path")
-          .attr("d", symbolPath(st.shape, ek === "fastsyntax_v12" ? 74 : 58))
+          .attr("d", symbolPath(st.shape, ek === "fastsyntax_v13_3" ? 74 : 58))
           .attr("transform", `translate(${px},${trackY + dy})`)
           .attr("fill", st.color)
           .attr("stroke", "#0c0f14")
@@ -1392,6 +1464,9 @@ function renderFig5() {
         if (r.advantage > 0) {
           deltaBg = "rgba(16,185,129,0.16)";
           deltaFg = "#34d399";
+        } else if (fig5Compare === "alderson_v3") {
+          deltaBg = "rgba(139,92,246,0.18)";
+          deltaFg = "#c4b5fd";
         } else {
           deltaBg = "rgba(245,158,11,0.15)";
           deltaFg = "#fbbf24";
@@ -1483,10 +1558,10 @@ function renderFig5() {
     rawEl.html(`<div class="table-wrap"><table>
       <thead><tr>
         <th>Category</th>
-        <th class="num">FastSyntax v12</th>
+        <th class="num">FastSyntax v13.3</th>
+        <th class="num">Alderson v3.0.0</th>
         <th class="num">ModSecurity PL1</th>
         <th class="num">Coraza PL1</th>
-        <th class="num">Alderson v1</th>
       </tr></thead>
       <tbody>${bodyHtml}</tbody>
     </table></div>`);
@@ -1494,21 +1569,21 @@ function renderFig5() {
 }
 
 // =============================================================================
-// FIGURE 6 — Speed & Memory at Human Scale (Dual D3 Panels)
+// FIGURE 6: Speed & Memory at Human Scale (Dual D3 Panels)
 // =============================================================================
-let fig6Prof = "clean_post_1kb";
+let fig6Prof = "clean_get";
 let fig6RamPhase = "loaded";
 
-function renderFig6Latency() {
+function renderFig6Latency(animate = true) {
   const ctrl = d3.select("#fig6-perf-controls");
   const stage = d3.select("#fig6-lat-svg");
   if (ctrl.empty() || stage.empty()) return;
 
   const profs = [
+    ["clean_get", "Small Page Fetch (GET)"],
     ["clean_post_1kb", "Everyday 1 KB JSON POST"],
     ["clean_pregate_triggered", "Neural-Path Prose POST"],
-    ["clean_get", "Small Page Fetch (GET)"],
-    ["attack_post", "Active Attack Blocking"],
+    ["attack_sqli", "Active Attack Blocking"],
   ];
   ctrl
     .selectAll("button")
@@ -1519,7 +1594,7 @@ function renderFig6Latency() {
     .text((d) => d[1])
     .on("click", (_, d) => {
       fig6Prof = d[0];
-      renderFig6Latency();
+      renderFig6Latency(true);
     });
 
   const rows = sim.getLatencyAndRam(DATA, fig6Prof);
@@ -1529,10 +1604,11 @@ function renderFig6Latency() {
   const rowH = mob ? 64 : 48;
   const H = 26 + rows.length * rowH + 26;
   const x0 = mob ? 12 : 168;
-  const x1 = mob ? 262 : 548;
+  const x1 = mob ? 256 : 542;
 
   let svg = stage.select("svg.fig6-lat");
-  if (svg.empty() || Number(svg.attr("data-w")) !== W) {
+  const isNew = svg.empty() || Number(svg.attr("data-w")) !== W;
+  if (isNew) {
     stage.html("");
     svg = stage
       .append("svg")
@@ -1540,16 +1616,19 @@ function renderFig6Latency() {
       .attr("data-w", W)
       .attr("viewBox", `0 0 ${W} ${H}`)
       .attr("role", "img")
-      .attr("aria-label", "Request wait time and throughput across all four firewalls");
+      .attr("aria-label", "Request wait time and throughput across all four primary firewalls");
     svg.append("g").attr("class", "lat-axis");
     svg.append("g").attr("class", "lat-rows");
   }
+  const dur = animate && !isNew ? 420 : 0;
 
-  const x = d3.scaleLinear().domain([0, maxP99 * 1.06]).range([x0, x1]);
+  const x = d3.scaleLinear().domain([0, maxP99 * 1.08]).range([x0, x1]);
   const axisG = svg.select(".lat-axis").attr("transform", `translate(0, ${H - 24})`);
-  axisG
-    .transition(T(380))
-    .call(d3.axisBottom(x).ticks(mob ? 4 : 6).tickFormat((d) => `${d} ms`));
+  if (dur > 0) {
+    axisG.transition(T(dur)).call(d3.axisBottom(x).ticks(mob ? 4 : 6).tickFormat((d) => `${d} ms`));
+  } else {
+    axisG.call(d3.axisBottom(x).ticks(mob ? 4 : 6).tickFormat((d) => `${d} ms`));
+  }
   axisG.selectAll("path, line").attr("stroke", "#334155");
   axisG.selectAll("text").attr("fill", "#93a3b8").attr("font-size", 10).attr("font-family", "monospace");
 
@@ -1587,7 +1666,7 @@ function renderFig6Latency() {
       .text(d.short);
 
     g.select(".lr-rps")
-      .attr("x", mob ? 132 : 12)
+      .attr("x", mob ? 136 : 12)
       .attr("y", mob ? y + 16 : y + 34)
       .attr("font-size", mob ? 9.5 : 10)
       .text(`${Math.round(d.rps).toLocaleString()} req/s`);
@@ -1598,24 +1677,24 @@ function renderFig6Latency() {
       .attr("width", x1 - x0)
       .attr("height", barH);
 
-    g.select(".lr-whisker")
-      .transition(T(420))
+    const wSel = dur > 0 ? g.select(".lr-whisker").transition(T(dur)) : g.select(".lr-whisker");
+    wSel
       .attr("x1", x0 + w50)
       .attr("x2", x99)
       .attr("y1", barY + barH / 2)
       .attr("y2", barY + barH / 2)
       .attr("stroke", d.color);
 
-    g.select(".lr-p99dot")
-      .transition(T(420))
+    const dSel = dur > 0 ? g.select(".lr-p99dot").transition(T(dur)) : g.select(".lr-p99dot");
+    dSel
       .attr("cx", x99)
       .attr("cy", barY + barH / 2)
       .attr("fill", "#0c0f14")
       .attr("stroke", d.color)
       .attr("stroke-width", 2);
 
-    g.select(".lr-p50")
-      .transition(T(420))
+    const pSel = dur > 0 ? g.select(".lr-p50").transition(T(dur)) : g.select(".lr-p50");
+    pSel
       .attr("x", x0)
       .attr("y", barY)
       .attr("width", w50)
@@ -1623,25 +1702,24 @@ function renderFig6Latency() {
       .attr("fill", d.color);
 
     g.select(".lr-ms")
-      .attr("x", mob ? 270 : 558)
+      .attr("x", mob ? 264 : 552)
       .attr("y", barY + 13)
-      .attr("font-size", mob ? 9.5 : 10.5)
-      .text(mob ? `${d.p50.toFixed(1)} / ${d.p99.toFixed(1)} ms` : `${fmt2(d.p50)} / ${d.p99.toFixed(1)} ms`);
+      .attr("font-size", mob ? 9.3 : 10.4)
+      .text(mob ? `${fmt2(d.p50)} / ${d.p99.toFixed(1)} ms` : `${fmt2(d.p50)} / ${d.p99.toFixed(2)} ms`);
 
-    const isFast = d.key === "fastsyntax_v12";
-    const px = mob ? W - 82 : 684;
+    const px = mob ? W - 84 : 680;
     const py = mob ? y + 4 : barY - 1;
     g.select(".lr-pill-bg")
       .attr("x", px)
       .attr("y", py)
-      .attr("width", mob ? 72 : 84)
+      .attr("width", mob ? 74 : 88)
       .attr("height", 20)
-      .attr("fill", isFast ? "rgba(16,185,129,0.2)" : "rgba(148,163,184,0.14)");
+      .attr("fill", d.isFastest ? "rgba(16,185,129,0.2)" : "rgba(148,163,184,0.14)");
     g.select(".lr-pill-tx")
-      .attr("x", px + (mob ? 36 : 42))
+      .attr("x", px + (mob ? 37 : 44))
       .attr("y", py + 13.5)
-      .attr("font-size", 9.6)
-      .attr("fill", isFast ? "#34d399" : "#cbd5e1")
+      .attr("font-size", 9.4)
+      .attr("fill", d.isFastest ? "#34d399" : "#cbd5e1")
       .text(d.speedTag);
 
     g.on("mouseenter", (evt) =>
@@ -1651,7 +1729,7 @@ function renderFig6Latency() {
          <div class="tt-row"><span>Typical (p50):</span><strong>${d.p50.toFixed(3)} ms</strong></div>
          <div class="tt-row"><span>95th pct (p95):</span><strong>${d.p95.toFixed(3)} ms</strong></div>
          <div class="tt-row"><span>Slowest 1% (p99):</span><strong>${d.p99.toFixed(3)} ms</strong></div>
-         <div class="tt-row"><span>Throughput (4w):</span><strong>${Math.round(d.rps).toLocaleString()} req/s</strong></div>`
+         <div class="tt-row"><span>Throughput (conc=8):</span><strong>${Math.round(d.rps).toLocaleString()} req/s</strong></div>`
       )
     )
       .on("mousemove", moveTip)
@@ -1659,7 +1737,7 @@ function renderFig6Latency() {
   });
 }
 
-function renderFig6Ram() {
+function renderFig6Ram(animate = true) {
   const tog = d3.select("#fig6-ram-toggle");
   const stage = d3.select("#fig6-ram-svg");
   if (tog.empty() || stage.empty()) return;
@@ -1676,21 +1754,23 @@ function renderFig6Ram() {
     .text((d) => d[1])
     .on("click", (_, d) => {
       fig6RamPhase = d[0];
-      renderFig6Ram();
+      renderFig6Ram(true);
     });
 
-  const rows = sim.getLatencyAndRam(DATA, "clean_post_1kb");
-  const order = ["fastsyntax_v12", "modsec_pl1", "coraza_pl1", "alderson"];
+  const rows = sim.getLatencyAndRam(DATA, "clean_get");
+  const order = ["modsec_pl1", "fastsyntax_v13_3", "alderson_v3", "coraza_pl1"];
   const items = order.map((k) => rows.find((r) => r.key === k));
-  const fsVal = fig6RamPhase === "loaded" ? items[0].loadedRam : items[0].idleRam;
+  const fsItem = rows.find((r) => r.key === "fastsyntax_v13_3");
+  const fsVal = fig6RamPhase === "loaded" ? fsItem.loadedRam : fsItem.idleRam;
 
   const mob = isMobile();
   const W = mob ? 380 : 780;
-  const H = mob ? 404 : 272;
-  const sideScale = d3.scaleSqrt().domain([0, 440]).range([0, mob ? 152 : 176]);
+  const H = mob ? 412 : 276;
+  const sideScale = d3.scaleSqrt().domain([0, 450]).range([0, mob ? 150 : 176]);
 
   let svg = stage.select("svg.fig6-ram");
-  if (svg.empty() || Number(svg.attr("data-w")) !== W) {
+  const isNew = svg.empty() || Number(svg.attr("data-w")) !== W;
+  if (isNew) {
     stage.html("");
     svg = stage
       .append("svg")
@@ -1702,29 +1782,31 @@ function renderFig6Ram() {
     svg.append("g").attr("class", "ram-floors");
     svg.append("g").attr("class", "ram-squares");
   }
+  const dur = animate && !isNew ? 440 : 0;
+  const tr = (sel) => (dur > 0 ? sel.transition(T(dur)) : sel);
 
   const floors = svg.select(".ram-floors");
   floors.html("");
   if (mob) {
-    [146, 376].forEach((fy) =>
+    [152, 382].forEach((fy) =>
       floors.append("line").attr("x1", 12).attr("x2", W - 12).attr("y1", fy).attr("y2", fy).attr("stroke", "#263042")
     );
   } else {
-    floors.append("line").attr("x1", 14).attr("x2", W - 14).attr("y1", 244).attr("y2", 244).attr("stroke", "#263042");
+    floors.append("line").attr("x1", 14).attr("x2", W - 14).attr("y1", 248).attr("y2", 248).attr("stroke", "#263042");
   }
 
   const posMap = mob
     ? {
-        fastsyntax_v12: { cx: 95, yBase: 146 },
-        modsec_pl1: { cx: 275, yBase: 146 },
-        coraza_pl1: { cx: 96, yBase: 376 },
-        alderson: { cx: 282, yBase: 376 },
+        modsec_pl1: { cx: 94, yBase: 152 },
+        fastsyntax_v13_3: { cx: 278, yBase: 152 },
+        alderson_v3: { cx: 96, yBase: 382 },
+        coraza_pl1: { cx: 282, yBase: 382 },
       }
     : {
-        fastsyntax_v12: { cx: 78, yBase: 244 },
-        modsec_pl1: { cx: 214, yBase: 244 },
-        coraza_pl1: { cx: 400, yBase: 244 },
-        alderson: { cx: 622, yBase: 244 },
+        modsec_pl1: { cx: 74, yBase: 248 },
+        fastsyntax_v13_3: { cx: 206, yBase: 248 },
+        alderson_v3: { cx: 396, yBase: 248 },
+        coraza_pl1: { cx: 632, yBase: 248 },
       };
 
   const fsSide = sideScale(fsVal);
@@ -1738,8 +1820,7 @@ function renderFig6Ram() {
       g.append("rect").attr("class", "r-main").attr("rx", 4);
       g.append("rect").attr("class", "r-split").attr("rx", 3);
       g.append("rect").attr("class", "r-ghost").attr("rx", 3).attr("fill", "none").attr("stroke", "#10b981").attr("stroke-dasharray", "3,2").attr("stroke-width", 1.5);
-      g.append("text").attr("class", "r-ghost-l1").attr("fill", "#6ee7b7").attr("font-family", "monospace").attr("font-size", 8.8);
-      g.append("text").attr("class", "r-ghost-l2").attr("fill", "#6ee7b7").attr("font-family", "monospace").attr("font-size", 8.6);
+      g.append("text").attr("class", "r-ghost-l1").attr("fill", "#6ee7b7").attr("font-family", "monospace").attr("font-size", 8.6);
       g.append("line").attr("class", "r-leader").attr("stroke", "#475569").attr("stroke-dasharray", "2,2");
       g.append("text").attr("class", "r-title").attr("text-anchor", "middle").attr("font-weight", 700);
       g.append("text").attr("class", "r-val").attr("text-anchor", "middle").attr("fill", "#e6edf7").attr("font-family", "monospace").attr("font-weight", 700);
@@ -1756,10 +1837,10 @@ function renderFig6Ram() {
     const { cx, yBase } = posMap[d.key];
     const xLeft = cx - side / 2;
     const yTop = yBase - side;
-    const mult = d.key === "fastsyntax_v12" ? "1× baseline" : `${(val / fsVal).toFixed(val / fsVal >= 10 ? 0 : 1)}× RAM`;
+    const ratio = val / Math.max(0.1, fsVal);
+    const mult = d.key === "fastsyntax_v13_3" ? "1.0× ref" : `${ratio.toFixed(1)}× FastSyntax`;
 
-    g.select(".r-main")
-      .transition(T(440))
+    tr(g.select(".r-main"))
       .attr("x", xLeft)
       .attr("y", yTop)
       .attr("width", side)
@@ -1769,80 +1850,66 @@ function renderFig6Ram() {
       .attr("stroke", d.color)
       .attr("stroke-width", 2);
 
-    if (d.key === "alderson") {
+    if (d.key === "alderson_v3") {
       const splitH = side * (proxyVal / Math.max(0.1, val));
-      g.select(".r-split")
-        .transition(T(440))
+      tr(g.select(".r-split"))
         .attr("x", xLeft + 1)
         .attr("y", yTop + 1)
         .attr("width", Math.max(0, side - 2))
         .attr("height", Math.max(4, splitH))
         .attr("fill", "#38bdf8")
-        .attr("fill-opacity", 0.32)
+        .attr("fill-opacity", 0.34)
         .attr("opacity", 1);
     } else {
       g.select(".r-split").attr("opacity", 0);
     }
 
     if (d.key === "coraza_pl1") {
-      g.select(".r-ghost")
-        .transition(T(440))
+      tr(g.select(".r-ghost"))
         .attr("x", xLeft + 6)
         .attr("y", yBase - fsSide - 6)
         .attr("width", fsSide)
         .attr("height", fsSide)
         .attr("opacity", 1);
-      g.select(".r-ghost-l1")
-        .transition(T(440))
-        .attr("x", xLeft + fsSide + 11)
-        .attr("y", mob ? yBase - 11 : yBase - 20)
+      tr(g.select(".r-ghost-l1"))
+        .attr("x", mob ? xLeft + side - 6 : xLeft + fsSide + 10)
+        .attr("y", yBase - 12)
+        .attr("text-anchor", mob ? "end" : "start")
         .attr("opacity", 1)
-        .text(mob ? `← ${fsVal} MiB` : "← FastSyntax");
-      g.select(".r-ghost-l2")
-        .transition(T(440))
-        .attr("x", xLeft + fsSide + 11)
-        .attr("y", yBase - 9)
-        .attr("opacity", mob ? 0 : 1)
-        .text(`(${fsVal} MiB)`);
+        .text(mob ? `← ${fsVal.toFixed(0)} MiB` : `← v13.3 (${fsVal.toFixed(0)} MiB)`);
     } else {
       g.select(".r-ghost").attr("opacity", 0);
       g.select(".r-ghost-l1").attr("opacity", 0);
-      g.select(".r-ghost-l2").attr("opacity", 0);
     }
 
-    const inside = side >= 110;
-    const lblY = inside ? yTop + side * 0.44 : yTop - 52;
+    const inside = side >= 122;
+    const lblY = inside ? (d.key === "coraza_pl1" ? yTop + 26 : yTop + side * 0.42) : yTop - 52;
 
-    // Leader starts cleanly BELOW r-sub (lblY + 34) so it never strikes through text!
-    g.select(".r-leader")
-      .transition(T(440))
+    tr(g.select(".r-leader"))
       .attr("x1", cx)
       .attr("x2", cx)
       .attr("y1", inside ? yTop : lblY + 34)
       .attr("y2", inside ? yTop : yTop - 4)
       .attr("opacity", inside ? 0 : 1);
 
-    g.select(".r-title")
-      .transition(T(440))
+    tr(g.select(".r-title"))
       .attr("x", cx)
       .attr("y", lblY)
       .attr("fill", d.color)
-      .attr("font-size", mob ? 10.5 : 12)
+      .attr("font-size", mob ? 10.2 : 11.8)
       .text(d.short);
 
-    g.select(".r-val")
-      .transition(T(440))
+    tr(g.select(".r-val"))
       .attr("x", cx)
       .attr("y", lblY + 15)
-      .attr("font-size", mob ? 10.5 : 12)
+      .attr("font-size", mob ? 10.2 : 11.8)
       .text(`${val.toFixed(1)} MiB`);
 
-    g.select(".r-sub")
-      .transition(T(440))
+    tr(g.select(".r-sub"))
       .attr("x", cx)
       .attr("y", lblY + 28)
-      .attr("font-size", mob ? 8.8 : 9.6)
-      .text(d.key === "alderson" ? `${mult} (${sidecarVal.toFixed(0)} MiB ONNX)` : mult);
+      .attr("font-size", mob ? 8.4 : 9.2)
+      .text(d.key === "alderson_v3" ? `${ratio.toFixed(1)}× (${sidecarVal.toFixed(0)} MiB ONNX)` : mult);
 
     g.on("mouseenter", (evt) =>
       showTip(
@@ -1859,430 +1926,7 @@ function renderFig6Ram() {
   });
 }
 
-// =============================================================================
-// FIGURE 7: Zero-Retrain Anti-Distraction Benchmark & One-Shot Holdout Suite F
-// =============================================================================
-let fig7View = "approaches"; // "approaches" | "holdout_f"
-let fig7Metric = "decoyRecall"; // "decoyRecall" | "suiteEPad2k" | "stress16kbMs" | "suitesAcFpr"
-
-const FIG7_METRICS = {
-  decoyRecall: {
-    label: "Decoy Attacks Caught (600)",
-    unit: "%",
-    higherIsBetter: true,
-    domainMax: 100,
-    subtitle: "600 decoy payloads (bare unpadded baseline = 100%). Higher is better.",
-    mobileSubtitle: "600 decoy payloads (bare = 100%). Higher is better.",
-    fmt: (v) => `${v.toFixed(1)}%`,
-  },
-  suiteEPad2k: {
-    label: "Suite E 2 KB Pad (100)",
-    unit: "%",
-    higherIsBetter: true,
-    domainMax: 100,
-    subtitle: "Suite E 2 KB intra-field padding subgroup. Higher is better.",
-    mobileSubtitle: "Suite E 2 KB intra-field pad. Higher is better.",
-    fmt: (v) => `${v.toFixed(1)}%`,
-  },
-  stress16kbMs: {
-    label: "16 KB Repetitive Latency",
-    unit: " ms",
-    higherIsBetter: false,
-    domainMax: 18,
-    subtitle: "Single-thread median latency on 16 KB decoy storms. Lower is better.",
-    mobileSubtitle: "16 KB repetitive decoy p50. Lower is better.",
-    fmt: (v) => (v < 1 ? `${Math.round(v * 1000)} µs` : `${v.toFixed(2)} ms`),
-  },
-  suitesAcFpr: {
-    label: "Suites A-C False Alarms",
-    unit: "%",
-    higherIsBetter: false,
-    domainMax: 12,
-    subtitle: "Stateless FPR on 1,503 benign requests (Suites A-C). Lower is better.",
-    mobileSubtitle: "Suites A-C benign FPR (1,503). Lower is better.",
-    fmt: (v) => `${v.toFixed(1)}%`,
-  },
-};
-
-function renderFig7() {
-  const vt = d3.select("#fig7-view-toggle");
-  const ctrl = d3.select("#fig7-decoy-controls");
-  const kpiEl = d3.select("#fig7-decoy-kpis");
-  const stage = d3.select("#fig7-decoy-stage");
-  if (vt.empty() || stage.empty()) return;
-
-  vt.selectAll("button")
-    .data([
-      ["approaches", "4-Approach Comparison"],
-      ["holdout_f", "One-Shot Holdout Suite F (1,200)"],
-    ])
-    .join("button")
-    .attr("class", (d) => `btn ${fig7View === d[0] ? "active" : ""}`)
-    .attr("aria-pressed", (d) => (fig7View === d[0] ? "true" : "false"))
-    .text((d) => d[1])
-    .on("click", (_, d) => {
-      fig7View = d[0];
-      renderFig7();
-    });
-
-  if (fig7View === "approaches") {
-    ctrl.style("display", "flex");
-    ctrl
-      .selectAll("button")
-      .data(Object.keys(FIG7_METRICS))
-      .join("button")
-      .attr("class", (k) => `btn ${fig7Metric === k ? "active" : ""}`)
-      .attr("aria-pressed", (k) => (fig7Metric === k ? "true" : "false"))
-      .text((k) => FIG7_METRICS[k].label)
-      .on("click", (_, k) => {
-        fig7Metric = k;
-        renderFig7();
-      });
-
-    kpiEl.html(`
-      <div class="metric-tile">
-        <div class="mt-lbl">Decoy Attack Recall</div>
-        <div class="mt-val good">77.2% → 97.3%</div>
-        <div class="mt-sub">584/600 caught (+20.1 pp)</div>
-      </div>
-      <div class="metric-tile">
-        <div class="mt-lbl">Suite E 2 KB Pad</div>
-        <div class="mt-val good">61.0% → 85.0%</div>
-        <div class="mt-sub">Suite E BalAcc 92.59% → 93.50%</div>
-      </div>
-      <div class="metric-tile">
-        <div class="mt-lbl">16 KB Repetitive p50</div>
-        <div class="mt-val accent">16.2 ms → 314 µs</div>
-        <div class="mt-sub">51× faster (9.5× on 4 KB benign)</div>
-      </div>
-      <div class="metric-tile">
-        <div class="mt-lbl">Added Model Bytes</div>
-        <div class="mt-val good">0 Bytes</div>
-        <div class="mt-sub">Frozen 114,254 B (111.58 KB) bundle</div>
-      </div>
-    `);
-
-    const meta = FIG7_METRICS[fig7Metric];
-    const rows = sim.getDecoyComparisonRows(fig7Metric);
-    const mob = isMobile();
-    const W = mob ? 420 : 800;
-    const padL = mob ? 148 : 300;
-    const padR = mob ? 82 : 114;
-    const padT = 36;
-    const rowH = mob ? 38 : 40;
-    const H = padT + rows.length * rowH + 26;
-
-    const x = d3.scaleLinear().domain([0, meta.domainMax]).range([padL, W - padR]);
-
-    stage.html("");
-    const svg = stage
-      .append("svg")
-      .attr("viewBox", `0 0 ${W} ${H}`)
-      .attr("role", "img")
-      .attr("aria-label", `Four-approach anti-distraction comparison on ${meta.label}`);
-
-    svg
-      .append("text")
-      .attr("x", mob ? 4 : padL)
-      .attr("y", 16)
-      .attr("fill", "#93a3b8")
-      .attr("font-family", "monospace")
-      .attr("font-size", mob ? 8.6 : 10)
-      .text(mob ? meta.mobileSubtitle : meta.subtitle);
-
-    const ticks = x.ticks(mob ? 4 : 5);
-    ticks.forEach((tv) => {
-      svg
-        .append("line")
-        .attr("x1", x(tv))
-        .attr("x2", x(tv))
-        .attr("y1", padT - 4)
-        .attr("y2", H - 22)
-        .attr("stroke", "#202a3b")
-        .attr("stroke-dasharray", "3,3");
-      svg
-        .append("text")
-        .attr("x", x(tv))
-        .attr("y", H - 6)
-        .attr("text-anchor", "middle")
-        .attr("fill", "#64748b")
-        .attr("font-family", "monospace")
-        .attr("font-size", 9.5)
-        .text(`${tv}${meta.unit}`);
-    });
-
-    const validVals = rows.filter((r) => r.value !== null && r.value !== undefined).map((r) => r.value);
-    const bestVal = meta.higherIsBetter ? Math.max(...validVals) : Math.min(...validVals);
-
-    rows.forEach((d, i) => {
-      const cy = padT + i * rowH + rowH / 2;
-      const isShipped = d.key === "winner_local_tcn";
-      const isBestOnMetric = d.value !== null && d.value !== undefined && d.value === bestVal;
-      const isFprTradeoff = fig7Metric === "suitesAcFpr" && isShipped;
-      const barCol = isFprTradeoff ? "#f59e0b" : isBestOnMetric && fig7Metric === "suitesAcFpr" ? "#10b981" : d.color;
-      const lblCol = isFprTradeoff ? "#fbbf24" : isBestOnMetric ? "#34d399" : "#e2e8f0";
-      const g = svg.append("g").style("cursor", "pointer");
-
-      if (isBestOnMetric) {
-        g.append("rect")
-          .attr("x", 2)
-          .attr("y", padT + i * rowH + 2)
-          .attr("width", W - 4)
-          .attr("height", rowH - 4)
-          .attr("rx", 6)
-          .attr("fill", "rgba(16,185,129,0.08)")
-          .attr("stroke", "rgba(16,185,129,0.32)");
-      } else if (isFprTradeoff) {
-        g.append("rect")
-          .attr("x", 2)
-          .attr("y", padT + i * rowH + 2)
-          .attr("width", W - 4)
-          .attr("height", rowH - 4)
-          .attr("rx", 6)
-          .attr("fill", "rgba(245,158,11,0.07)")
-          .attr("stroke", "rgba(245,158,11,0.35)");
-      }
-
-      g.append("text")
-        .attr("x", padL - 10)
-        .attr("y", cy + 4)
-        .attr("text-anchor", "end")
-        .attr("fill", isBestOnMetric ? "#ecfdf5" : isShipped ? "#fef3c7" : "#cbd5e1")
-        .attr("font-size", mob ? 9.5 : 11.4)
-        .attr("font-weight", isBestOnMetric || isShipped ? 700 : 500)
-        .text(mob ? d.mobileShort : d.short);
-
-      g.append("rect")
-        .attr("x", padL)
-        .attr("y", cy - 9)
-        .attr("width", W - padL - padR)
-        .attr("height", 18)
-        .attr("rx", 4)
-        .attr("fill", "#101622");
-
-      if (d.value === null || d.value === undefined) {
-        g.append("text")
-          .attr("x", padL + 8)
-          .attr("y", cy + 4)
-          .attr("fill", "#94a3b8")
-          .attr("font-family", "monospace")
-          .attr("font-size", mob ? 8.2 : 9.4)
-          .text(mob ? "Dropped early (57.7%)" : "Dropped in decoy screening (57.7% decoy recall)");
-      } else {
-        const bw = Math.max(4, x(Math.min(meta.domainMax, d.value)) - padL);
-        g.append("rect")
-          .attr("x", padL)
-          .attr("y", cy - 9)
-          .attr("width", bw)
-          .attr("height", 18)
-          .attr("rx", 4)
-          .attr("fill", barCol)
-          .attr("fill-opacity", isBestOnMetric || isShipped ? 0.92 : 0.72);
-
-        const suffix = isFprTradeoff && !mob ? " (+0.8 pp)" : d.extraBytes > 0 && !mob ? " (+2 KB)" : "";
-        g.append("text")
-          .attr("x", W - padR + 8)
-          .attr("y", cy + 4)
-          .attr("fill", lblCol)
-          .attr("font-family", "monospace")
-          .attr("font-size", mob ? 9.5 : 10.6)
-          .attr("font-weight", 700)
-          .text(`${meta.fmt(d.value)}${suffix}`);
-      }
-
-      g.on("mouseenter", (evt) =>
-        showTip(
-          evt,
-          `<div class="tt-title" style="color:${barCol}">${d.short}</div>
-           <div class="tt-row"><span>DecoyBench Recall:</span><strong>${d.decoyRecall.toFixed(1)}%</strong></div>
-           <div class="tt-row"><span>Suite E 2 KB Pad:</span><strong>${d.suiteEPad2k !== null ? `${d.suiteEPad2k.toFixed(1)}%` : "Dropped early"}</strong></div>
-           <div class="tt-row"><span>Suite E BalAcc:</span><strong>${d.suiteEBalAcc !== null ? `${d.suiteEBalAcc.toFixed(2)}%` : "Dropped early"}</strong></div>
-           <div class="tt-row"><span>Suites A-C FPR:</span><strong>${d.suitesAcFpr !== null ? `${d.suitesAcFpr.toFixed(1)}%` : "Dropped early"}</strong></div>
-           <div class="tt-row"><span>4 KB Benign / 16 KB Rep p50:</span><strong>${d.benign4kbMs !== null ? `${d.benign4kbMs.toFixed(2)} ms / ${d.stress16kbMs < 1 ? `${Math.round(d.stress16kbMs * 1000)} µs` : `${d.stress16kbMs.toFixed(2)} ms`}` : "Dropped early"}</strong></div>
-           <div class="tt-row"><span>Extra model bytes:</span><strong>${d.tag}</strong></div>
-           <div class="tt-sub">${d.note}</div>`
-        )
-      )
-        .on("mousemove", moveTip)
-        .on("mouseleave", hideTip);
-    });
-  } else {
-    ctrl.style("display", "none");
-    const hf = sim.HOLDOUT_F_RESULTS;
-    kpiEl.html(`
-      <div class="metric-tile">
-        <div class="mt-lbl">One-Shot Attack Catch</div>
-        <div class="mt-val good">${hf.attackRecallPct.toFixed(1)}%</div>
-        <div class="mt-sub">${hf.attackBlocked}/${hf.attackTotal} (${hf.postCapAttackBlocked}/${hf.attackTotal} after cap)</div>
-      </div>
-      <div class="metric-tile">
-        <div class="mt-lbl">4 KB Markdown / JSON FP</div>
-        <div class="mt-val good">5.0% / 5.0%</div>
-        <div class="mt-sub">5/100 each on long docs</div>
-      </div>
-      <div class="metric-tile">
-        <div class="mt-lbl">4 KB Non-Rep Regex Fix</div>
-        <div class="mt-val accent">93.5× Faster</div>
-        <div class="mt-sub">7,855 µs → 47 to 84 µs (UTF-8 flat)</div>
-      </div>
-      <div class="metric-tile">
-        <div class="mt-lbl">4×4 KB JSON Flood Cap</div>
-        <div class="mt-val accent">18.3 → 10.5 ms</div>
-        <div class="mt-sub">2,048-tok per-request ceiling</div>
-      </div>
-    `);
-
-    const mob = isMobile();
-    const W = mob ? 420 : 800;
-    const padL = mob ? 156 : 268;
-    const padR = mob ? 66 : 110;
-    const rowH = 30;
-    const atkTop = 32;
-    const benTop = atkTop + hf.attacks.length * rowH + 42;
-    const H = benTop + hf.benign.length * rowH + 26;
-    const x = d3.scaleLinear().domain([0, 100]).range([padL, W - padR]);
-
-    stage.html("");
-    const svg = stage
-      .append("svg")
-      .attr("viewBox", `0 0 ${W} ${H}`)
-      .attr("role", "img")
-      .attr("aria-label", "One-Shot Cold Blind Holdout Suite F attack recall and long-document benign false positive rates");
-
-    [0, 25, 50, 75, 100].forEach((tv) => {
-      svg
-        .append("line")
-        .attr("x1", x(tv))
-        .attr("x2", x(tv))
-        .attr("y1", atkTop - 4)
-        .attr("y2", H - 20)
-        .attr("stroke", "#202a3b")
-        .attr("stroke-dasharray", "3,3");
-      svg
-        .append("text")
-        .attr("x", x(tv))
-        .attr("y", H - 5)
-        .attr("text-anchor", "middle")
-        .attr("fill", "#64748b")
-        .attr("font-family", "monospace")
-        .attr("font-size", 9.4)
-        .text(`${tv}%`);
-    });
-
-    svg
-      .append("text")
-      .attr("x", mob ? 4 : padL)
-      .attr("y", 16)
-      .attr("fill", "#34d399")
-      .attr("font-family", "monospace")
-      .attr("font-size", mob ? 8.6 : 10)
-      .attr("font-weight", 700)
-      .text(mob ? "UNSEEN ATTACKS CAUGHT (700) · HIGHER IS BETTER →" : "UNSEEN ATTACK REGIMES CAUGHT (%) · 700 REQUESTS · HIGHER IS BETTER →");
-
-    hf.attacks.forEach((d, i) => {
-      const cy = atkTop + i * rowH + rowH / 2;
-      const g = svg.append("g").style("cursor", "pointer");
-      g.append("text")
-        .attr("x", padL - 10)
-        .attr("y", cy + 4)
-        .attr("text-anchor", "end")
-        .attr("fill", "#dbe4ef")
-        .attr("font-size", mob ? 9.2 : 11)
-        .text(mob ? d.mobileLabel : d.label);
-      g.append("rect")
-        .attr("x", padL)
-        .attr("y", cy - 7)
-        .attr("width", W - padL - padR)
-        .attr("height", 14)
-        .attr("rx", 3)
-        .attr("fill", "#101622");
-      g.append("rect")
-        .attr("x", padL)
-        .attr("y", cy - 7)
-        .attr("width", Math.max(4, x(d.pct) - padL))
-        .attr("height", 14)
-        .attr("rx", 3)
-        .attr("fill", d.pct >= 90 ? "#10b981" : "#38bdf8");
-      g.append("text")
-        .attr("x", W - padR + 8)
-        .attr("y", cy + 4)
-        .attr("fill", "#34d399")
-        .attr("font-family", "monospace")
-        .attr("font-size", mob ? 9.2 : 10.5)
-        .attr("font-weight", 700)
-        .text(mob ? `${d.pct.toFixed(0)}%` : `${d.pct.toFixed(0)}% (${d.blocked}/${d.total})`);
-
-      g.on("mouseenter", (evt) =>
-        showTip(
-          evt,
-          `<div class="tt-title" style="color:#34d399">${d.label}</div>
-           <div class="tt-row"><span>Caught:</span><strong>${d.blocked}/${d.total} (${d.pct.toFixed(1)}%)</strong></div>
-           <div class="tt-row"><span>Median / p99 latency:</span><strong>${d.p50Label} / ${d.p99Label}</strong></div>`
-        )
-      )
-        .on("mousemove", moveTip)
-        .on("mouseleave", hideTip);
-    });
-
-    svg
-      .append("text")
-      .attr("x", mob ? 4 : padL)
-      .attr("y", benTop - 12)
-      .attr("fill", "#fbbf24")
-      .attr("font-family", "monospace")
-      .attr("font-size", mob ? 8.6 : 10)
-      .attr("font-weight", 700)
-      .text(mob ? "LONG BENIGN FALSE ALARMS (500) · ← LOWER IS BETTER" : "LONG-DOCUMENT BENIGN FALSE ALARMS (%) · 500 REQUESTS · ← LOWER IS BETTER");
-
-    hf.benign.forEach((d, i) => {
-      const cy = benTop + i * rowH + rowH / 2;
-      const col = d.pct <= 10 ? "#10b981" : d.pct <= 30 ? "#f59e0b" : "#ef4444";
-      const g = svg.append("g").style("cursor", "pointer");
-      g.append("text")
-        .attr("x", padL - 10)
-        .attr("y", cy + 4)
-        .attr("text-anchor", "end")
-        .attr("fill", "#dbe4ef")
-        .attr("font-size", mob ? 9.2 : 11)
-        .text(mob ? d.mobileLabel : d.label);
-      g.append("rect")
-        .attr("x", padL)
-        .attr("y", cy - 7)
-        .attr("width", W - padL - padR)
-        .attr("height", 14)
-        .attr("rx", 3)
-        .attr("fill", "#101622");
-      g.append("rect")
-        .attr("x", padL)
-        .attr("y", cy - 7)
-        .attr("width", Math.max(4, x(d.pct) - padL))
-        .attr("height", 14)
-        .attr("rx", 3)
-        .attr("fill", col);
-      g.append("text")
-        .attr("x", W - padR + 8)
-        .attr("y", cy + 4)
-        .attr("fill", col)
-        .attr("font-family", "monospace")
-        .attr("font-size", mob ? 9.2 : 10.5)
-        .attr("font-weight", 700)
-        .text(mob ? `${d.pct.toFixed(0)}%` : `${d.pct.toFixed(0)}% (${d.blocked}/${d.total})`);
-
-      g.on("mouseenter", (evt) =>
-        showTip(
-          evt,
-          `<div class="tt-title" style="color:${col}">${d.label}</div>
-           <div class="tt-row"><span>False alarms:</span><strong>${d.blocked}/${d.total} (${d.pct.toFixed(1)}%)</strong></div>
-           <div class="tt-sub">${d.note}</div>`
-        )
-      )
-        .on("mousemove", moveTip)
-        .on("mouseleave", hideTip);
-    });
-  }
-}
-
-// ── Initial Render + Scroll-Triggered Fig 4 Orb + Responsive Resize ──
+// Initial Render + Scroll-Triggered Fig 4 Orb + Responsive Resize
 function renderAll() {
   renderFig1();
   renderFig2();
@@ -2291,12 +1935,10 @@ function renderAll() {
   renderFig5();
   renderFig6Latency();
   renderFig6Ram();
-  renderFig7();
 }
 
 renderAll();
 
-// Animate Figure 4's packet orb the first time it actually scrolls into view
 const fig4El = document.getElementById("fig4-pipe-svg");
 if (fig4El && "IntersectionObserver" in window) {
   const obs = new IntersectionObserver(
@@ -2322,6 +1964,5 @@ window.addEventListener("resize", () => {
     renderFig5();
     renderFig6Latency();
     renderFig6Ram();
-    renderFig7();
   }, 140);
 });

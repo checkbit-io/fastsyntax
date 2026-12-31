@@ -1,90 +1,630 @@
 {
-  "model_type": "fastsyntax-v12-decoupled-leaf-tcn-monotonic-gbdt",
-  "version": "12.0.0",
-  "license": "apache-2.0",
-  "architecture": {
-    "vocab_size": 384,
-    "num_learned_subwords": 256,
-    "max_seq_len": 96,
+  "model_type": "fastsyntax_v13",
+  "version": "13.3",
+  "architecture": "SymmetricDSGluTcn-FiLM-DualScaleMIL-MonotonicGBDT",
+  "license": "Apache-2.0",
+  "weights_file": "fastsyntax-v13.3.safetensors",
+  "weights_bytes": 124746,
+  "weights_kb": 121.82,
+  "weights_sha256": "96d9672ba562227a6bf60ce63f651c4c60b079c3e351d3ac535ddde7a00d6aa7",
+  "tensor_count": 70,
+  "encoder": {
+    "vocab_size": 1024,
+    "raw_bytes": 256,
+    "stage1_oob_tags": 8,
+    "pinned_security_primitives": 96,
+    "bpe_merges": 664,
+    "emb_dim": 24,
+    "c_dim": 48,
     "num_channels": 4,
-    "channel_map": [
-      "path",
-      "header_or_cookie",
-      "json_key",
-      "param_value"
-    ],
-    "leaf_geo_scalar_dim": 8,
-    "model_dim": 48,
+    "num_blocks": 4,
     "kernel_size": 5,
-    "num_blocks": 3,
     "dilations": [
       1,
       3,
-      9
+      9,
+      27
     ],
-    "fusion_dim": 104,
-    "head_hidden": 96,
-    "num_logits": 12,
-    "encoder_param_count": 51949,
-    "gbdt_trees": 260,
-    "gbdt_nodes": 6724,
-    "gbdt_max_leaf_nodes": 15,
-    "gbdt_max_depth": 5,
-    "gbdt_meta_features": 64,
-    "gbdt_monotonic_constrained": true,
-    "gbdt_post_override": false
+    "receptive_field_tokens": 161,
+    "max_token_horizon": 8192,
+    "num_genres": 6,
+    "genres": [
+      "prose",
+      "html",
+      "access_log",
+      "json_config",
+      "markdown",
+      "short_param_or_path"
+    ],
+    "film_gain_bounds": [
+      0.5,
+      1.5
+    ],
+    "film_shift_bounds": [
+      -0.5,
+      0.5
+    ],
+    "mil_micro_window": 16,
+    "mil_micro_stride": 8,
+    "mil_meso_window": 64,
+    "mil_meso_stride": 32,
+    "micro_lse": {
+      "tau": 0.35,
+      "beta": 0.7,
+      "c": 0.25,
+      "s": 1.0
+    },
+    "meso_lse": {
+      "tau": 0.35,
+      "beta": 0.7,
+      "c": 0.25,
+      "s": 1.0
+    },
+    "params": 65152,
+    "quantization": "symmetric_per_channel_int8_fp16_scales_qat"
   },
-  "logit_names": [
-    "attack_logit",
-    "benign_prose_doc",
-    "benign_browser_telemetry",
-    "benign_auth_token_cookie",
-    "benign_structured_api",
-    "family_sqli",
-    "family_xss",
-    "family_traversal",
-    "family_cmdi",
-    "family_ssti_el",
-    "family_ssrf_xxe_deser",
-    "family_nosql_gql_redir"
-  ],
-  "quantization": {
-    "cbsx_version": 6,
-    "encoder_weight_dtype": "int8_per_output_channel",
-    "encoder_bias_dtype": "float32",
-    "gbdt_node_format": "8_byte_exact_f32_threshold_u8_indices",
-    "cbsx_size_bytes": 114254
+  "gbdt": {
+    "trees": 200,
+    "nodes": 5494,
+    "meta_features": 64,
+    "base_score": -0.36747,
+    "strictly_domain_monotonic": true,
+    "masked_shortcut_columns": [
+      4,
+      10,
+      14,
+      15,
+      21,
+      29,
+      62,
+      63
+    ],
+    "shortcut_splits": 0
   },
   "calibration": {
-    "method": "platt_scaling_on_separate_60_site_cal_v12",
-    "platt_a": 0.8982,
-    "platt_b": 1.015,
-    "calibration_prior_reaches_ml": 0.48,
-    "block_threshold": 0.55,
-    "watch_threshold": 0.303,
-    "calibration_split": "cal_v12.jsonl (26,450 requests, 60 disjoint live websites, 0.00% test overlap, 0 CC-BY-SA rows)",
-    "ece_15bin_cal_cv5": 0.0103,
-    "ece_15bin_suite_d": 0.0329,
-    "ece_15bin_suite_e": 0.0328
+    "method": "platt_scaling",
+    "block_threshold": 0.72,
+    "watch_threshold": 0.396,
+    "platt_a": 0.8246,
+    "platt_b": -0.503
   },
-  "inspection_limits": {
-    "max_body_scan_bytes": 131072,
-    "max_scored_leaves": 4,
-    "max_json_leaf_window_bytes": 4096,
-    "max_crs_regex_scan_bytes": 4096,
-    "crs_regex_families": 5,
-    "crs_regex_rules_pl1_pl2": 141
+  "safetensors_metadata": {
+    "gbdt_base_score": "-0.36747",
+    "block_threshold": "0.7200",
+    "kernel_size": "5",
+    "n_genres": "6",
+    "platt_a": "0.8246",
+    "format": "fastsyntax-v13",
+    "c_dim": "48",
+    "emb_dim": "24",
+    "watch_threshold": "0.3960",
+    "gbdt_trees": "200",
+    "dilations": "[1,3,9,27]",
+    "platt_b": "-0.5030",
+    "license": "Apache-2.0",
+    "pinned_count": "96",
+    "source_cbsx_sha256": "f334b28c07cb6912221ab639f53f75a37370ae9f86ad7edcd1ade635b736adb0",
+    "gbdt_nodes": "5494",
+    "pinned_start": "264",
+    "n_blocks": "4",
+    "architecture": "SymmetricDSGluTcn-FiLM-DualScaleMIL-MonotonicGBDT",
+    "max_token_horizon": "8192",
+    "bpe_count": "664",
+    "vocab_size": "1024",
+    "version": "13.3"
   },
-  "attributions": [
-    "OWASP Core Rule Set v4 (Apache-2.0, https://coreruleset.org)",
-    "libinjection SQLi/XSS lexical fingerprinting methodology (BSD-3-Clause, https://github.com/libinjection/libinjection)",
-    "open-appsec WAF Comparison Project benign Chrome captures (Apache-2.0, https://github.com/openappsec/waf-comparison-project)",
-    "The Rust Programming Language book prose corpus (MIT/Apache-2.0, https://github.com/rust-lang/book)"
-  ],
-  "files": {
-    "native_rust_bundle": "fastsyntax-v12.cbsx",
-    "safetensors": "model.safetensors",
-    "onnx": "model.onnx",
-    "subwords": "subwords.json"
+  "tensors": {
+    "calibration.params": {
+      "dtype": "float32",
+      "shape": [
+        4
+      ],
+      "bytes": 16
+    },
+    "encoder.blocks.0.dw.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.0.dw.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.0.dw.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        5
+      ],
+      "bytes": 240
+    },
+    "encoder.blocks.0.pw_glu.bias": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.blocks.0.pw_glu.scale": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.blocks.0.pw_glu.weight": {
+      "dtype": "int8",
+      "shape": [
+        96,
+        48
+      ],
+      "bytes": 4608
+    },
+    "encoder.blocks.0.pw_proj.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.0.pw_proj.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.0.pw_proj.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        48
+      ],
+      "bytes": 2304
+    },
+    "encoder.blocks.1.dw.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.1.dw.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.1.dw.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        5
+      ],
+      "bytes": 240
+    },
+    "encoder.blocks.1.pw_glu.bias": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.blocks.1.pw_glu.scale": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.blocks.1.pw_glu.weight": {
+      "dtype": "int8",
+      "shape": [
+        96,
+        48
+      ],
+      "bytes": 4608
+    },
+    "encoder.blocks.1.pw_proj.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.1.pw_proj.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.1.pw_proj.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        48
+      ],
+      "bytes": 2304
+    },
+    "encoder.blocks.2.dw.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.2.dw.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.2.dw.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        5
+      ],
+      "bytes": 240
+    },
+    "encoder.blocks.2.pw_glu.bias": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.blocks.2.pw_glu.scale": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.blocks.2.pw_glu.weight": {
+      "dtype": "int8",
+      "shape": [
+        96,
+        48
+      ],
+      "bytes": 4608
+    },
+    "encoder.blocks.2.pw_proj.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.2.pw_proj.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.2.pw_proj.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        48
+      ],
+      "bytes": 2304
+    },
+    "encoder.blocks.3.dw.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.3.dw.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.3.dw.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        5
+      ],
+      "bytes": 240
+    },
+    "encoder.blocks.3.pw_glu.bias": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.blocks.3.pw_glu.scale": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.blocks.3.pw_glu.weight": {
+      "dtype": "int8",
+      "shape": [
+        96,
+        48
+      ],
+      "bytes": 4608
+    },
+    "encoder.blocks.3.pw_proj.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.3.pw_proj.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.blocks.3.pw_proj.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        48
+      ],
+      "bytes": 2304
+    },
+    "encoder.emb_chan.scale": {
+      "dtype": "float16",
+      "shape": [
+        4
+      ],
+      "bytes": 8
+    },
+    "encoder.emb_chan.weight": {
+      "dtype": "int8",
+      "shape": [
+        4,
+        48
+      ],
+      "bytes": 192
+    },
+    "encoder.emb_proj.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.emb_proj.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.emb_proj.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        24
+      ],
+      "bytes": 1152
+    },
+    "encoder.emb_tok.scale": {
+      "dtype": "float16",
+      "shape": [
+        1024
+      ],
+      "bytes": 2048
+    },
+    "encoder.emb_tok.weight": {
+      "dtype": "int8",
+      "shape": [
+        1024,
+        24
+      ],
+      "bytes": 24576
+    },
+    "encoder.film_gen.bias": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.film_gen.scale": {
+      "dtype": "float16",
+      "shape": [
+        96
+      ],
+      "bytes": 192
+    },
+    "encoder.film_gen.weight": {
+      "dtype": "int8",
+      "shape": [
+        96,
+        48
+      ],
+      "bytes": 4608
+    },
+    "encoder.genre_head.bias": {
+      "dtype": "float16",
+      "shape": [
+        6
+      ],
+      "bytes": 12
+    },
+    "encoder.genre_head.scale": {
+      "dtype": "float16",
+      "shape": [
+        6
+      ],
+      "bytes": 12
+    },
+    "encoder.genre_head.weight": {
+      "dtype": "int8",
+      "shape": [
+        6,
+        48
+      ],
+      "bytes": 288
+    },
+    "encoder.meso_fc1.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.meso_fc1.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.meso_fc1.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        48
+      ],
+      "bytes": 2304
+    },
+    "encoder.meso_fc2.bias": {
+      "dtype": "float16",
+      "shape": [
+        1
+      ],
+      "bytes": 2
+    },
+    "encoder.meso_fc2.scale": {
+      "dtype": "float16",
+      "shape": [
+        1
+      ],
+      "bytes": 2
+    },
+    "encoder.meso_fc2.weight": {
+      "dtype": "int8",
+      "shape": [
+        1,
+        48
+      ],
+      "bytes": 48
+    },
+    "encoder.micro_fc1.bias": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.micro_fc1.scale": {
+      "dtype": "float16",
+      "shape": [
+        48
+      ],
+      "bytes": 96
+    },
+    "encoder.micro_fc1.weight": {
+      "dtype": "int8",
+      "shape": [
+        48,
+        48
+      ],
+      "bytes": 2304
+    },
+    "encoder.micro_fc2.bias": {
+      "dtype": "float16",
+      "shape": [
+        1
+      ],
+      "bytes": 2
+    },
+    "encoder.micro_fc2.scale": {
+      "dtype": "float16",
+      "shape": [
+        1
+      ],
+      "bytes": 2
+    },
+    "encoder.micro_fc2.weight": {
+      "dtype": "int8",
+      "shape": [
+        1,
+        48
+      ],
+      "bytes": 48
+    },
+    "gbdt.base_score": {
+      "dtype": "float32",
+      "shape": [
+        1
+      ],
+      "bytes": 4
+    },
+    "gbdt.node_topology": {
+      "dtype": "uint8",
+      "shape": [
+        5494,
+        4
+      ],
+      "bytes": 21976
+    },
+    "gbdt.node_values": {
+      "dtype": "float32",
+      "shape": [
+        5494
+      ],
+      "bytes": 21976
+    },
+    "gbdt.tree_node_counts": {
+      "dtype": "uint16",
+      "shape": [
+        200
+      ],
+      "bytes": 400
+    },
+    "lse.meso": {
+      "dtype": "float32",
+      "shape": [
+        4
+      ],
+      "bytes": 16
+    },
+    "lse.micro": {
+      "dtype": "float32",
+      "shape": [
+        4
+      ],
+      "bytes": 16
+    },
+    "tokenizer.entry_bytes": {
+      "dtype": "uint8",
+      "shape": [
+        2702
+      ],
+      "bytes": 2702
+    },
+    "tokenizer.entry_lengths": {
+      "dtype": "uint8",
+      "shape": [
+        760
+      ],
+      "bytes": 760
+    }
   }
 }

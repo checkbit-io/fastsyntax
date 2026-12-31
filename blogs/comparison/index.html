@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Can a tiny neural network replace a web application firewall?</title>
-  <link rel="stylesheet" href="styles.css?v=19" />
+  <link rel="stylesheet" href="styles.css?v=25" />
 </head>
 <body>
   <nav class="topbar">
@@ -15,11 +15,10 @@
         <a href="#short-answer">Short Answer</a>
         <a href="#four-firewalls">4 Engines</a>
         <a href="#wire-inspector">Live Inspector</a>
-        <a href="#padding-trick">Padding Trick</a>
+        <a href="#window-vs-sequence">Window vs. Full MIL</a>
         <a href="#how-it-works">How It Works</a>
-        <a href="#benchmarks">5-Suite Tests</a>
+        <a href="#benchmarks">7-Suite Tests</a>
         <a href="#speed-memory">Speed &amp; RAM</a>
-        <a href="#decoy-hardening">Decoy Hardening</a>
         <a href="#limitations">Limitations</a>
         <a href="#references">References</a>
       </div>
@@ -31,9 +30,9 @@
       <div class="kicker">Web Security &amp; Systems Research · Interactive Benchmark</div>
       <h1>Can a tiny neural network replace a web application firewall?</h1>
       <p class="subtitle">
-        Every time you search a website or submit a form, a security gatekeeper has a few milliseconds to decide whether your request is ordinary traffic or a disguised attack. We built a hybrid grammar and 111.6-kilobyte machine-learning filter, smaller than a single smartphone thumbnail. Then we audited every layer against strict ablation controls and tested it head-to-head against three open-source firewalls across 14,027 live web requests in pinned four-CPU containers, including two cold blind suites sealed before training.
+        Every time you search a website or submit a form, a security gatekeeper has a few milliseconds to decide whether your request is ordinary traffic or a disguised attack. We built FastSyntax v13.3, a hybrid grammar and 121.8-kilobyte pure-Rust neural filter packaged in standard SafeTensors, smaller than a single smartphone thumbnail. Then we benchmarked it head-to-head against Alderson v3.0.0 (a 39.68 MiB neural sidecar) and two OWASP Core Rule Set firewalls across 16,447 live HTTP requests in seven suites on pinned four-CPU containers, with exact zero-missing HTTP status accounting.
       </p>
-      <div class="meta">Checkbit Research · December 2026 · Pinned 4-CPU Docker benchmark · 5 Suites (14,027 live requests) · Apache-2.0</div>
+      <div class="meta">Checkbit Research · December 2026 · Apple M4 / Docker Desktop 29.10.2 (arm64) · 7 Suites (16,447 live requests × 6 configs) · <a href="https://huggingface.co/checkbit/fastsyntax-v13.3" target="_blank" rel="noopener">Hugging Face SafeTensors</a> · <a href="../how-it-works/index.html" data-cross-link="how-it-works">How the Math Works</a> · Apache-2.0</div>
     </header>
 
     <!-- SECTION 1: WHAT A WAF ACTUALLY DOES -->
@@ -49,7 +48,7 @@
         Engineering teams work hard to fix those bugs in application code, of course. Even so, real web services are large, tangled, and updated every day. To add a protective layer at the front door, most production websites place a security gatekeeper in front of their servers: a <strong>Web Application Firewall</strong>, or <strong>WAF</strong>. Every incoming request passes through this gatekeeper first. Harmless requests travel straight through to the website and return a normal <code>200 OK</code> response. Requests containing smuggled commands get stopped cold with <code>403 Forbidden</code> before the application ever touches the data.
       </p>
       <p>
-        That sounds straightforward until you try to build one. Attackers rarely send textbook commands in plain sight. They mix uppercase and lowercase letters, wrap characters in nested encodings, declare archaic character sets, or pad a message with kilobytes of harmless filler hoping the gatekeeper stops reading early. Tighten the firewall to catch those disguises, and you immediately feel the other side of the seesaw: <strong>false alarms</strong> (often called <em>false positives</em>, or <strong>FP</strong>). A customer named O’Brien has an apostrophe in their surname that looks uncomfortably close to database syntax. A help-desk ticket asking support to “select a plan and drop the old add-on” uses the exact same English verbs as database commands. Every WAF lives on that quiet tradeoff. It has to stop clever disguises without locking out normal customers, and it has to make the call fast enough that nobody notices the wait.
+        That sounds straightforward until you try to build one. Attackers rarely send textbook commands in plain sight. They mix uppercase and lowercase letters, wrap characters in nested encodings, substitute Cyrillic or fullwidth Unicode lookalikes, or hide a quiet command inside kilobytes of harmless filler hoping the gatekeeper stops reading early. Tighten the firewall to catch those disguises, and you immediately feel the other side of the seesaw: <strong>false alarms</strong> (often called <em>false positives</em>, or <strong>FP</strong>). A customer named O’Brien has an apostrophe in their surname that looks uncomfortably close to database syntax. A help-desk ticket asking support to “select a plan and drop the old add-on” uses the exact same English verbs as database commands. Every WAF lives on that quiet tradeoff. It has to stop clever disguises without locking out normal customers, and it has to make the call fast enough that nobody notices the wait.
       </p>
     </section>
 
@@ -57,20 +56,23 @@
     <section id="short-answer">
       <h2>The short answer</h2>
       <p>
-        For twenty years, most open-source firewalls have solved this problem with thick rulebooks of hand-written text patterns. We wanted to know whether a tiny neural model, small enough to live inside a processor’s on-chip cache, could genuinely beat them on unseen real-world traffic without collapsing under false alarms. We ran pinned four-CPU Docker firewall configurations against <strong>14,027 live HTTP requests</strong> across five suites: our original three-suite comparison (<strong>4,992 requests</strong>), a cross-dataset blind suite (<strong>5,360 requests</strong>), and a one-shot cold blind suite (<strong>3,675 requests</strong>) frozen with a SHA-256 manifest before training began. The short answer is <strong>not as a bare neural network on raw bytes, but a decoupled 111.6-kilobyte neural and monotonic-tree arbiter paired with lightweight parsers takes first place on Balanced Accuracy across every single suite while running up to 58 times faster than rulebooks</strong>.
+        For twenty years, most open-source firewalls have solved this problem with community-maintained rulebooks of regular expressions. We wanted to know whether a tiny neural model, small enough to live inside a processor’s on-chip cache, could compete with both established OWASP Core Rule Set engines and a higher-capacity modern neural sidecar across unseen real-world traffic. We ran six Docker configurations against <strong>16,447 live HTTP requests</strong> across seven suites (<strong>98,682 requests total</strong>): Suites A through E (<strong>14,027 requests</strong>), a blind long-document and Unicode suite (<strong>Blind Holdout G, 1,600 requests</strong>), and Wallarm’s read-only external <strong>GoTestWAF</strong> corpus (<strong>820 HTTP requests</strong>). Every single probe carried a unique client IP so zero per-client state leaked across requests.
+      </p>
+      <p>
+        The short answer is <strong>yes, both open-weight neural approaches outperform default out-of-the-box OWASP CRS rulebooks by +7.4 to +27.4 percentage points of Balanced Accuracy across every suite, while trading leads with each other along clean architectural lines</strong>.
       </p>
 
       <div class="tldr">
-        <div class="tldr-label">What we found</div>
+        <div class="tldr-label">What we found across 16,447 requests × 6 engine configurations</div>
         <ul>
-          <li><strong>First place on Balanced Accuracy across all five suites (14,027 live requests).</strong> On Suites A–C (4,992 requests), <strong>FastSyntax v12</strong> (a <strong>111.6 KB</strong> pure-Rust bundle) catches <strong>90.1%</strong> of attacks (<strong>3,144/3,489</strong>, 100% strict <code>403</code>) at just <strong>6.92%</strong> false alarms (<strong>91.60% Balanced Accuracy</strong>, <strong>93.34% F1</strong>). On Cross-Dataset Blind Suite D (5,360 requests), it leads at <strong>91.91% Balanced Accuracy</strong> (<strong>90.3%</strong> catch / <strong>6.43%</strong> FP). On One-Shot Cold Blind Suite E (3,675 requests), it reaches <strong>92.12% Balanced Accuracy</strong> (<strong>87.5%</strong> overall catch, <strong>91.0%</strong> on external third-party attacks, and just <strong>3.24%</strong> false alarms), beating second-place ModSecurity PL1 (<strong>80.96%</strong> at <strong>19.28%</strong> FP) by <strong>+11.16 percentage points</strong>.</li>
-          <li><strong>Proven neural lift over rules, not a rulebook in disguise.</strong> On Suite E’s machine-learning slice, a calibrated gradient-boosted tree trained on every parser and OWASP CRS sensor alone (zero neural features) reaches <strong>0.8157 ROC-AUC</strong> (<strong>72.5%</strong> recall at 2% FPR). Our decoupled <strong>58.5 KB</strong> INT8 neural leaf encoder reads raw bytes with zero rule shortcuts and jumps to <strong>0.9221 ROC-AUC</strong> (<strong>82.7%</strong> recall at 2% FPR). Combining both with monotonic tree constraints and Platt calibration reaches <strong>0.9545 ROC-AUC</strong> (<strong>86.1%</strong> recall at 2% FPR, <code>ECE = 0.0328</code>, paired McNemar <code>230 vs. 46</code>, <code>p = 3.22e-28</code>).</li>
-          <li><strong>Twenty-six to fifty-eight times faster on clean APIs, with zero cold-start stall.</strong> Under identical four-CPU, four-worker load at concurrency 8, FastSyntax v12 clears clean 1 KB JSON POSTs in <strong>0.26 ms</strong> (<strong>21,341 req/s</strong>), compared to <strong>6.60 ms</strong> for ModSecurity PL1, <strong>10.48 ms</strong> for Coraza PL1, <strong>14.73 ms</strong> for ModSecurity PL2, and <strong>61.88 ms</strong> for Alderson v1. Even when every single request triggers the full neural and tree arbiter on dense prose, median latency stays at <strong>1.17 ms</strong> (<strong>6,540 req/s</strong>) inside <strong>56.2 MiB</strong> of loaded four-worker RAM.</li>
+          <li><strong>FastSyntax v13.3 (121.82 KB SafeTensors) posts the highest Balanced Accuracy on Combined Suites A–E (14,027 requests).</strong> It reaches <strong>92.2% Balanced Accuracy</strong> (<strong>88.1%</strong> catch / <strong>3.7%</strong> FP, <strong>91.9% F1</strong>), ahead of <strong>Alderson v3.0.0</strong> at <strong>88.9%</strong> (<strong>80.4%</strong> / <strong>2.6%</strong> FP), <strong>ModSecurity PL1</strong> at <strong>82.3%</strong> (<strong>84.8%</strong> / <strong>20.2%</strong> FP), and <strong>Coraza PL1</strong> at <strong>78.5%</strong> (<strong>83.1%</strong> / <strong>26.1%</strong> FP). FastSyntax v13.3 scores highest on disguised evasions, Unicode TR39/BiDi homoglyphs (<strong>99.0%</strong> vs. <strong>36.0%</strong>), command injection, LFI, open redirects, and technical docs (<strong>2.3%</strong> vs. <strong>20.5%</strong> FP).</li>
+          <li><strong>Alderson v3.0.0 (39.68 MiB loaded bundle) leads three suites.</strong> Powered by a fast 131 KB Stage-1 prefilter plus a 34.56 MiB ONNX encoder, Alderson v3.0.0 leads <strong>Suite B</strong> (<strong>96.1%</strong> vs. <strong>88.3%</strong> BalAcc, 96.0% on BlazeHTTP attacks at 0.2% FP), <strong>Blind Holdout G</strong> (<strong>93.0%</strong> at <strong>0.0% FP</strong> vs. FastSyntax’s <strong>89.6%</strong>, where v13.3 flags 32% of unseen 8 KB access logs), and <strong>GoTestWAF</strong> (<strong>88.1%</strong> vs. <strong>76.8%</strong> all, catching 81.7% of Base64Flat payloads vs. v13.3’s 30.2%, and <strong>88.9%</strong> vs. <strong>86.9%</strong> Plain+URL).</li>
+          <li><strong>Compact in-process footprint and 21,786 req/s on clean GETs.</strong> In our pinned Apple M4 Docker benchmark (concurrency 8), FastSyntax v13.3 clears clean GETs in <strong>0.29 ms</strong> (<strong>21,786 req/s</strong>, 1.67× Alderson v3.0.0, 4.4× ModSecurity PL1, 8.2× Coraza PL1) and clean 1 KB JSON POSTs in <strong>0.76 ms</strong> (a virtual tie with Alderson v3.0.0’s <strong>0.73 ms</strong> across two 4-CPU containers, 2.7× faster than ModSecurity PL1, and 4.4× faster than Coraza PL1). Loaded 4-worker RAM is <strong>91.6 MiB</strong>, above Nginx ModSecurity’s lean <strong>56.6 MiB</strong> C/C++ footprint due to linear-time lazy-DFA caches, while staying below multi-component stacks such as Alderson v3.0.0 (<strong>346.0 MiB</strong> for Envoy plus ONNX Runtime) and Envoy Coraza PL1 (<strong>431.6 MiB</strong> for Envoy plus four V8 Proxy-WASM VMs).</li>
         </ul>
       </div>
 
       <p>
-        Before we open the hood, it helps to see the seesaw all at once. Blocking everyone catches 100% of attacks, while blocking nobody produces zero false alarms. To measure real quality, data scientists use <strong>Balanced Accuracy</strong>: the simple average of how many attacks were stopped and how many normal visitors passed safely. Imagine sending one hundred real attacks and one hundred everyday requests through each firewall. <strong>How many attacks does each gatekeeper actually stop, and how many innocent visitors does it accidentally lock out along the way?</strong>
+        Before we open the hood, it helps to see the seesaw all at once. Blocking everyone catches 100% of attacks, while blocking nobody produces zero false alarms. To measure real quality, data scientists use <strong>Balanced Accuracy</strong>: the unweighted average of how many attacks were stopped and how many normal visitors passed safely. Imagine sending one hundred real attacks and one hundred everyday requests through each firewall. <strong>How many attacks does each gatekeeper actually stop, and how many innocent visitors does it accidentally lock out along the way?</strong>
       </p>
 
       <div class="figure-card">
@@ -82,14 +84,14 @@
           <div class="segmented" id="fig1-view-toggle"></div>
         </div>
         <div class="figure-desc">
-          Compare how many attacks each firewall catches (more green is safer) against how many ordinary requests it mistakenly blocks (fewer red is better). Switch between Suites A–C, One-Shot Cold Blind Suite E, and Cross-Dataset Suite D below, or toggle to the Tradeoff Quadrant to inspect catch rate, false alarms, and memory together.
+          Compare how many attacks each primary firewall catches (more green is safer) against how many ordinary requests it mistakenly blocks (fewer red is better). Switch across all seven suites below, or toggle to the Tradeoff Quadrant to inspect catch rate, false alarms, and loaded memory together.
         </div>
         <div class="controls" id="fig1-overview-controls"></div>
         <div class="svg-stage" id="fig1-overview-stage"></div>
         <details class="eng-note">
-          <summary>How Balanced Accuracy, F1, and strict 403 vs. 400 status codes are counted across all 14,027 requests</summary>
+          <summary>Exact HTTP accounting invariant and Balanced Accuracy formula across all 98,682 requests</summary>
           <p>
-            Balanced Accuracy is the unweighted mean of attack catch rate and benign allow rate. Across Suites A–C (4,992 requests: 3,489 attacks and 1,503 benign), <strong>FastSyntax v12</strong> stops <strong>90.11%</strong> of attacks (3,144/3,489, 100% strict <code>403</code>) at <strong>6.92%</strong> false alarms (104/1,503: 103 <code>403</code> + 1 HTTP <code>400</code>) for <strong>91.60% Balanced Accuracy</strong> (<strong>91.63%</strong> counting strictly <code>403</code> blocks) and <strong>93.34% F1</strong>. On Cross-Dataset Blind Suite D (5,360 requests), v12 scores <strong>91.91% Balanced Accuracy</strong> (2,130/2,360 attacks, 193/3,000 benign: 182 <code>403</code> [6.07%] + 11 <code>400</code>). On One-Shot Cold Blind Suite E (3,675 requests), v12 scores <strong>92.12% Balanced Accuracy</strong> (1,028/1,175 attacks, 81/2,500 benign: 71 <code>403</code> [2.84%] + 10 <code>400</code>), compared to ModSecurity PL1 at 80.96% (19.28% FP), Coraza PL1 at 75.58% (30.04% FP), and Alderson v1 at 65.46% (0.40% FP). Every engine ran strictly stateless (<code>--stateless-syntax</code> for FastSyntax v12) so zero cross-request memory carried between probes.
+            Balanced Accuracy is the unweighted mean of attack catch rate and benign allow rate: <code>0.5 × (Recall + (100 - FPR))</code>. Every single run across Suites A–E and Blind Holdout G (<strong>36 engine-suite runs, 93,762 requests</strong>) passed our hard accounting gate: <code>status_403 + status_400 + status_200 == total</code>, with <strong>zero</strong> HTTP <code>404</code>, <code>202</code>, <code>5xx</code>, timeouts, or unaccounted responses. On external GoTestWAF (820 requests), FastSyntax v13.3, Alderson v3.0.0, ModSecurity PL1, and ModSecurity PL2 also passed <code>820/820</code> exact accounting, while stock <code>coraza-proxy-wasm v0.6.0</code> (PL1 and PL2) returned HTTP <code>413</code> on the three 128 KB body cases (131,126 to 131,168 bytes exceeding its default <code>SecRequestBodyNoFilesLimit 131072</code>). Those three <code>413</code> responses are logged verbatim in <code>status_hist</code> inside <a href="experiment_results.json">experiment_results.json</a> rather than counted as <code>403</code>/<code>400</code> blocks.
           </p>
         </details>
       </div>
@@ -99,42 +101,85 @@
     <section id="four-firewalls">
       <h2>Meet the four firewalls we tested</h2>
       <p>
-        Security benchmarks often blur too many variables at once. Some pit a full commercial cloud platform against a small open-source library, while others mix login rate-limiting with payload inspection. Here we isolated one clean question: <strong>given only the raw HTTP request on the wire, how accurately and quickly can each standalone engine separate attacks from normal traffic?</strong>
+        Security benchmarks often blur too many variables at once. Here we isolated one clean question: <strong>given only a single raw HTTP request on the wire, how accurately and quickly can each stateless payload engine separate attacks from normal traffic?</strong>
       </p>
       <p>
-        We chose four open-source engines representing three genuinely different design philosophies. Every container was pinned to identical resources (<code>--cpus=4</code>, 4 worker threads or processes) in front of the same minimal echo server. Every engine received the exact same stream of requests with accurate <code>Content-Type</code> headers, fresh client addresses, and stateless per-request evaluation (<code>--stateless-syntax</code> on FastSyntax v12) so zero cross-request state leaked from one probe to the next. We also tested OWASP CRS at Paranoia Level 2, Alderson with a raised 64 KB Envoy buffer, and our earlier FastSyntax v10 and v11 baselines to keep the comparison complete<sup class="ref"><a href="#ref-12">[12]</a></sup>.
+        <strong>Scope of this benchmark.</strong> We intentionally isolated stateless, wire-level payload scoring engines rather than full Web Application and API Protection (WAAP) platforms such as <code>open-appsec</code>, <code>SafeLine</code>, <code>CrowdSec WAF</code>, <code>BunkerWeb</code>, or historical whitelist modules like <code>NAXSI</code>. Full WAAP suites bundle management consoles, online per-application behavioral learning, bot fingerprinting, or crowdsourced IP reputation feeds that cannot be fairly reduced to a cold single-request wire replay. We still evaluate all engines on Open-Appsec’s public <strong>WCP-2026</strong> corpus<sup class="ref"><a href="#ref-9">[9]</a></sup>, and focus strictly on what each engine can decide from the HTTP bytes alone.
+      </p>
+
+      <h3>How this fits in the open-source WAF landscape</h3>
+      <div class="table-wrap" style="margin:12px 0 22px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Non-Benchmarked Peer</th>
+              <th>Engine &amp; License</th>
+              <th>How It Differs From FastSyntax v13.3</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong><code>open-appsec</code></strong></td>
+              <td>Two-stage ML (global supervised + local unsupervised per-app model); Apache-2.0 engine for NGINX, Envoy, Kong, and APISIX</td>
+              <td>Full WAAP featuring online per-app behavioral learning and streaming padding-evasion analysis (React2Shell / <code>CVE-2025-55182</code>). The model bundled in the open GitHub repo is strictly for monitoring and testing, while the production model is distributed separately through Check Point’s portal under its own license.</td>
+            </tr>
+            <tr>
+              <td><strong><code>SafeLine</code> (Chaitin)</strong></td>
+              <td>Proprietary semantic and grammatical analysis engine inside an NGINX-based Docker reverse proxy + Web UI</td>
+              <td>Turnkey self-hosted reverse proxy bundling TLS, site management, and an admin console rather than an embeddable, inspectable open-weight model.</td>
+            </tr>
+            <tr>
+              <td><strong><code>CrowdSec WAF</code></strong> (AppSec)</td>
+              <td>MIT AppSec engine running ModSecurity/CRS rules, rapid CVE virtual-patching rules, and browser challenges across NGINX, Envoy Gateway, Traefik, and HAProxy</td>
+              <td>Differentiates on fast CVE virtual-patching rules and a 300,000+ engine crowdsourced IP blocklist rather than inline open-weight neural payload classification.</td>
+            </tr>
+            <tr>
+              <td><strong><code>BunkerWeb</code></strong></td>
+              <td>Open-source NGINX reverse proxy and Web UI wrapping ModSecurity/CRS (with optional CrowdSec integration)</td>
+              <td>Managed reverse-proxy packaging and operational hardening around ModSecurity/CRS rather than a separate payload-scoring engine.</td>
+            </tr>
+            <tr>
+              <td><strong><code>NAXSI</code></strong></td>
+              <td>Lightweight whitelist-driven NGINX C module (original repository archived Nov 2023; community forks active)</td>
+              <td>Historical low-overhead non-regex NGINX baseline relying on per-application whitelisting rather than learned syntax modeling.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Every container ran on the same host (<strong>Apple M4</strong>, <strong>Docker Desktop 29.10.2</strong>, <code>linux/arm64</code>, kernel <code>7.0.14-linuxkit</code>, 10 VM vCPUs) in front of an identical local <code>200 OK</code> echo origin, with accurate <code>Content-Type</code> headers and a globally unique client IP per request (<code>10.&lt;10+suite&gt;.&lt;hi&gt;.&lt;lo&gt;</code>) so per-entity state could never carry over between probes. Because proxy hosting differs across real deployments, we note the exact architecture beside every engine: FastSyntax v13.3 runs inside a standalone pure-Rust HTTP proxy (<code>checkbit-proxy --syntax-only --workers 4</code>), ModSecurity runs inside Nginx 1.30.9, Coraza runs as an Envoy Proxy-WASM V8 filter, and Alderson v3.0.0 runs behind Envoy as a local gRPC <code>ext_authz</code> sidecar. We also ran OWASP CRS Paranoia Level 2 on both ModSecurity and Coraza for a complete six-configuration dataset<sup class="ref"><a href="#ref-12">[12]</a></sup>.
       </p>
 
       <div class="engine-grid">
         <div class="engine-card ec-rules">
-          <div class="engine-tag">Approach 1 · Classic Pattern Rulebooks</div>
+          <div class="engine-tag">Approach 1 · Transparent Rule-Based Engines</div>
           <h3>ModSecurity v3 &amp; Coraza v0.6.0</h3>
           <p>
-            Both run the community-maintained <strong>OWASP Core Rule Set (v4)</strong><sup class="ref"><a href="#ref-1">[1]</a></sup>. It contains hundreds of hand-written text patterns (regular expressions, or <em>regex</em>) that score suspicious clues until a request trips a block. We tested both default production sensitivity (Paranoia Level 1, <strong>PL1</strong>) and strict Paranoia Level 2 (<strong>PL2</strong>) in <strong>ModSecurity v3</strong><sup class="ref"><a href="#ref-4">[4]</a></sup> (C module in Nginx) and <strong>Coraza v0.6.0</strong><sup class="ref"><a href="#ref-5">[5]</a></sup> (Go compiled to Envoy WebAssembly).
+            Both run the community-maintained <strong>OWASP Core Rule Set (v4)</strong><sup class="ref"><a href="#ref-1">[1]</a></sup> at Paranoia Level 1 (<strong>PL1</strong>) and Level 2 (<strong>PL2</strong>). Note one important version difference in official upstream images: <code>owasp/modsecurity-crs:nginx</code><sup class="ref"><a href="#ref-4">[4]</a></sup> ships <strong>CRS 4.32.0</strong>, whereas stock <code>coraza-proxy-wasm v0.6.0</code><sup class="ref"><a href="#ref-5">[5]</a></sup> embeds <strong>CRS 4.14.0</strong> (whose PL1 rule <code>942290</code> lacked a trailing word boundary and flagged <code>$or</code> inside GraphQL’s <code>$orgId</code>, fixed by 4.32.0).
           </p>
         </div>
 
         <div class="engine-card ec-ai">
-          <div class="engine-tag">Approach 2 · Heavyweight AI Sidecar</div>
-          <h3>Alderson v1</h3>
+          <div class="engine-tag">Approach 2 · Multi-Stage ONNX Sidecar</div>
+          <h3>Alderson v3.0.0</h3>
           <p>
-            <strong>Alderson v1</strong><sup class="ref"><a href="#ref-6">[6]</a></sup> replaces pattern rules with a 4.54-million-parameter neural model (39 MB, run via the ONNX machine-learning runtime). It runs inside a companion process called a <em>sidecar</em> beside Envoy, inspecting requests over a local gRPC hop. We tested both its stock 4 KB Envoy buffer and a raised 64 KB buffer. As we note later, Alderson was also built to classify cloud and host security logs rather than HTTP traffic alone.
+            <strong>Alderson v3.0.0</strong><sup class="ref"><a href="#ref-6">[6]</a></sup> pairs a fast <strong>131 KB</strong> Stage-1 prefilter and deterministic rules with a <strong>34.56 MiB</strong> ONNX neural encoder (<code>max_length = 256</code> tokens) and a <strong>1.58 MiB</strong> state-step model (<strong>39.68 MiB / 41.60 MB</strong> total loaded runtime bundle including its <code>3.42 MiB</code> tokenizer, <strong>333.5×</strong> FastSyntax v13.3). Tested cleanly behind Envoy with a raised <strong>64 KB</strong> body buffer and <code>--trust-forwarded-headers</code> so every probe gets a fresh entity slot.
           </p>
         </div>
 
         <div class="engine-card ec-fast">
-          <div class="engine-tag">Approach 3 · Hybrid Grammar + 111.6 KB ML Arbiter</div>
-          <h3>FastSyntax v12</h3>
+          <div class="engine-tag">Approach 3 · Hybrid Grammar + 121.8 KB SafeTensors ML</div>
+          <h3>FastSyntax v13.3</h3>
           <p>
-            Our newest engine pairs strict protocol hygiene, AST micro-lexers, and linear-time OWASP CRS v4 sensors with a pure-Rust <strong>111.6-kilobyte</strong> machine-learning bundle: a decoupled <strong>58.5 KB</strong> INT8 neural leaf encoder (51,949 parameters, zero rule shortcuts) plus a domain-monotonic <strong>53.0 KB</strong> 260-tree gradient-boosted arbiter with smooth Platt calibration. It needs no Python, no ONNX runtime, and no sidecar hop.
+            Our promoted pure-Rust engine pairs strict protocol hygiene, AST micro-lexers, and linear-time OWASP CRS v4 sensors with a single self-contained <strong>121.82 KB</strong> (<code>124,746 B</code>) standard SafeTensors file (<a href="https://huggingface.co/checkbit/fastsyntax-v13.3" target="_blank" rel="noopener"><code>fastsyntax-v13.3.safetensors</code></a>, 70 native tensors): <strong>78.51 KB</strong> (<code>80,390 B</code>) for the SafeTensors header, calibration tensors, 1,024-token BPE table, and 65,152-parameter INT8 Symmetric DS-GLU-TCN + bounded FiLM Dual-Scale MIL encoder (up to <strong>8,192 tokens</strong> per pass) plus <strong>43.32 KB</strong> (<code>44,356 B</code>) for the 200-tree monotonic GBDT arbiter with Platt calibration. No Python, no ONNX runtime, and no sidecar hop.
           </p>
         </div>
       </div>
 
       <details class="eng-note">
-        <summary>Container environments, CPU pinning, and artifact sizes</summary>
+        <summary>Exact container images, CPU limits, and byte-reconciled model artifacts</summary>
         <p>
-          All configurations ran in native arm64 Docker containers strictly pinned with <code>--cpus=4</code> and 4 workers in front of an identical local <code>200 OK</code> echo origin: <strong>ModSecurity v3</strong> (<code>owasp/modsecurity-crs:nginx</code>, CRS v4 ~1.2 MB ruleset, PL1 and PL2), <strong>Coraza v0.6.0</strong> (Envoy Proxy-WASM V8 filter, 17.7 MiB Wasm binary + CRS v4, PL1 and PL2), <strong>Alderson v1</strong> (Envoy <code>ext_authz</code> at 4 KB and 64 KB + 4 Rust/ONNX workers, 39 MiB model with 4.54M parameters), <strong>FastSyntax v10</strong> (126.6 KB INT8 GLU-TCN), <strong>FastSyntax v11</strong> (110.9 KB early hybrid prototype), and <strong>FastSyntax v12</strong> (standalone pure-Rust proxy with <code>--workers 4 --stateless-syntax --syntax-guard</code> and a <strong>114,254-byte / 111.58 KB</strong> CBSX v6 bundle combining 256 learned subwords, a decoupled 51,949-param INT8 GLU-TCN, a monotonic 260-tree depth-5 FP32 GBDT arbiter, and Platt calibration).
+          Host: <strong>Apple M4</strong>, <strong>Docker Desktop 29.10.2</strong> (<code>linux/arm64</code>, kernel <code>7.0.14-linuxkit</code>, 10 VM vCPUs, 8 GiB VM RAM). Each container was pinned with <code>--cpus=4</code>. Because <strong>Alderson v3.0.0</strong> runs as two separate containers (Envoy v1.31 <code>--cpus=4</code> + <code>aldersond</code> <code>--cpus=4</code>, 2 workers × 2 ORT threads, ONNX Runtime <code>1.32.0</code> arm64 for ONNX IR 14, running <code>--precision default</code>), it had up to <strong>8 vCPUs</strong> available on the 10-vCPU VM versus 4 vCPUs for the single-container engines. Exact reconciled loaded artifact sizes: <strong>FastSyntax v13.3</strong> = <code>124,746 B</code> (<code>121.82 KB</code>, single standard SafeTensors file containing 70 native tensors for 1,024-BPE subwords, INT8 encoder, GBDT, and Platt parameters; SHA-256 <code>96d9672b...</code>, loaded natively via Rust <code>safetensors v0.8.0</code> with exact <code>0.0</code> bit-for-bit parity across all 16,447 benchmark requests). <strong>Alderson v3.0.0</strong> loaded runtime bundle = <code>41,603,449 B</code> (<code>39.68 MiB</code> / <code>41.60 MB</code>, <strong>333.5×</strong> FastSyntax): <code>encoder.onnx</code> (<code>36,235,497 B</code>, <code>34.56 MiB</code>, default FP16/FP32 build; note upstream <code>divergentlabs/alderson</code> also ships an <code>encoder_int8.onnx</code> 28.8 MB quantized variant) + <code>state_step.onnx</code> (<code>1,653,636 B</code>, <code>1.58 MiB</code>) + <code>stage1_prefilter.bin</code> (<code>131,088 B</code>, <code>0.13 MiB</code>) + <code>tokenizer.json</code> (<code>3,583,228 B</code>, <code>3.42 MiB</code>); excluding <code>tokenizer.json</code>, binary weights alone sum to <code>38,020,221 B</code> (<code>36.26 MiB</code>, <code>304.8×</code>). <strong>ModSecurity v3</strong> = <code>owasp/modsecurity-crs:nginx</code> (Nginx 1.30.9, OWASP CRS <code>4.32.0</code>, 4 workers). <strong>Coraza v0.6.0</strong> = stock <code>coraza-proxy-wasm.wasm</code> (17.7 MiB Wasm binary embedding OWASP CRS <code>4.14.0</code>) inside Envoy v1.31 with 4 V8 Proxy-WASM VMs.
         </p>
       </details>
     </section>
@@ -146,191 +191,220 @@
         Benchmark percentages stay abstract until you watch each gatekeeper react to the exact same bytes. Below are six concrete HTTP requests captured straight off the wire inside our Docker testbed. The first four are attacks that gradually grow sneakier. The final two are completely ordinary requests that real web apps send every minute.
       </p>
       <p>
-        The four attacks start with a direct database breakout written in <strong>SQL</strong> (the standard query language used by databases, making this a <em>SQL injection</em>). Next is the same style of attack hidden behind ten kilobytes of dummy filler. The third uses an archaic mainframe character-set disguise from the 2025 WAFFLED study<sup class="ref"><a href="#ref-7">[7]</a></sup>, and the fourth hides a live database breakout behind polite billing prose. The final two requests test the other side of the seesaw: a customer support ticket from “Liam O’Brien” asking to “select a plan” and “drop the old addon,” and a standard <strong>GraphQL</strong> query (a common API format that uses dollar-sign variables to fetch structured data).
+        With Alderson v3.0.0 configured fairly at a 64 KB Envoy buffer, all four primary engines catch the direct SQLi breakout, the 10 KB padded SQLi, the WAFFLED charset trick<sup class="ref"><a href="#ref-7">[7]</a></sup>, and the prose-camouflaged SQLi on these single wire probes. The sharpest disagreement appears on an innocent <strong>GraphQL</strong> query using standard <code>$orgId</code> variables: stock Coraza PL1 blocks it because its embedded CRS <code>4.14.0</code> rule <code>942290</code> matches <code>$or</code> inside <code>$orgId</code>, while ModSecurity PL1 (CRS <code>4.32.0</code>), Alderson v3.0.0, and FastSyntax v13.3 all allow it cleanly.
       </p>
       <p>
-        Click through all six examples below to answer one direct question: <strong>Where do all four firewalls agree, and which subtle trick or ordinary customer request trips one of them up?</strong>
+        Click through all six examples below to see each firewall’s measured live verdict and wire latency. <strong>Where do all four engines agree, and what separates single-probe captures from hundreds of disguised variants?</strong>
       </p>
 
       <div class="figure-card">
         <div class="figure-label">Figure 2 · Live Request Inspector</div>
-        <div class="figure-title">How All Four Firewalls React to the Exact Same HTTP Request</div>
+        <div class="figure-title">How All Four Primary Firewalls React to the Exact Same HTTP Request</div>
         <div class="figure-desc">
-          Pick any request below to inspect the highlighted bytes sent over the wire alongside each firewall’s measured decision (<code>200 Allowed</code> vs. <code>403 Blocked</code>) and live response time.
+          Pick any request below to inspect the highlighted bytes sent over the wire alongside each firewall’s exact measured decision (<code>200 Allowed</code> vs. <code>403 Blocked</code>) and live response time from <code>experiment_results.json</code>.
         </div>
         <div class="controls" id="fig2-wire-controls"></div>
         <div id="fig2-wire-stage"></div>
       </div>
     </section>
 
-    <!-- SECTION 5: THE PADDING TRICK (FIGURE 3) -->
-    <section id="padding-trick">
-      <h2>The padding trick: why stopping early fails</h2>
+    <!-- SECTION 5: SHORT-WINDOW CASCADES VS FULL-SEQUENCE MIL (REBUILT FIGURE 3) -->
+    <section id="window-vs-sequence">
+      <h2>Short-window cascades vs. full-sequence scanning</h2>
       <p>
-        Look back at the second request in the inspector above: the database attack hidden behind ten thousand dummy letters. Why did Alderson, a 39-megabyte neural model, wave such an obvious attack straight through with a <code>200 OK</code> in its default configuration?
+        Giving Alderson v3.0.0 a full 64 KB Envoy buffer removes the artificial truncation bottleneck that broke older sidecar setups. That makes the real architectural difference between our two neural engines far more interesting.
       </p>
       <p>
-        Its neural network did not misjudge the attack. It <strong>never saw the attack at all</strong>. Because Alderson runs in a separate sidecar process, Envoy limits how much of each message it copies over to save memory and time. In Envoy’s stock sidecar setup, it stops copying after the first <strong>4,096 characters</strong> (4 KB; many cloud WAFs apply a similar 8 KB cutoff). That creates a classic loophole documented in WAF studies<sup class="ref"><a href="#ref-9">[9]</a></sup>. An attacker simply pastes 10,000 harmless filler letters (like <code>"aaaaaaa..."</code>) in front of the real attack. Alderson receives only the boring filler at the front and waves the whole request through, missing <strong>all 60 out of 60</strong> 10 KB padded attacks at 4 KB. Raising Envoy’s sidecar cap to 64 KB lets Alderson block this specific wire capture (in 30.2 ms) and lifts its 10 KB padding recall from 0.0% to 28.3%, while increasing its RAM footprint from 425.6 MiB to 470.2 MiB.
+        <strong>Alderson v3.0.0</strong> uses a fast two-stage prefilter cascade. First, its deterministic Stage-1 rules and 131 KB prefilter sweep the entire 64 KB canonicalized payload. When an attack contains an obvious signature (like <code>UNION SELECT</code> in our 10 KB wire probe), Stage-1 catches it in roughly a millisecond without touching the neural encoder. When a payload avoids those Stage-1 patterns and falls through to the <strong>34.56 MiB ONNX encoder</strong>, however, the neural encoder reads up to <strong>256 tokens</strong> (roughly 1 KB of dense syntax or prose). That architecture buys strong speed and precision on long documents (<strong>1.35 ms</strong> p50 and <strong>0.0%</strong> false alarms on Blind Holdout G), while trading away recall when disguised payloads fall past token 256, include polite prose suffixes, or use Unicode TR39 homoglyphs that skip ASCII Stage-1 rules.
       </p>
       <p>
-        ModSecurity and Coraza avoid the 4 KB blind spot by buffering the entire request body up to <strong>131,072 characters</strong> (128 KB) and running their pattern rules over every byte, filler included. FastSyntax v12 matches that exact <strong>131,072-character (128 KB)</strong> inspection cap without feeding harmless filler into the classifier. Stage 1 unpacks individual JSON, form, and XML leaves across the full 128 KB body, Stage 2 sweeps them in linear time, and Stage 3 inspects long fields using peak-syntax windowing (upgraded in our <a href="#decoy-hardening">zero-retrain decoy hardening pass</a> below to full-sequence local pooling on fields over 384 bytes). Like ModSecurity and Coraza, bodies larger than 128 KB still require an upstream body-size cap or chunked streaming inspection.
+        <strong>FastSyntax v13.3</strong> takes the opposite engineering bet. Instead of capping neural inspection at 256 tokens, its <strong>68.6 KB INT8 Symmetric DS-GLU-TCN</strong> (<strong>78.5 KB</strong> including the SafeTensors JSON header and 1,024-token BPE table) scans up to <strong>8,192 tokens</strong> (~12 to 16 KB of uncollapsed text under 1,024-token BPE) in a single linear-time pass, pooling <strong>16-token micro-spans</strong> and <strong>64-token meso-spans</strong> modulated by a bounded document-genre gate. That costs more compute on multi-kilobyte documents (<strong>7.25 ms</strong> p50 on Blind Holdout G), yet keeps full neural visibility deep inside padded fields, diluted JSON objects, prose camouflage, and Unicode lookalikes.
       </p>
       <p>
-        Drag the slider below from 2 KB to 14 KB of filler letters. <strong>Watch all four “What it receives” boxes below change as the attack crosses Alderson’s 4,096-character stock Envoy cutoff.</strong>
+        Switch across the four real attack regimes below and drag the red exploit block across the field. <strong>Watch what happens once a disguised payload crosses the 256-token encoder horizon, and compare the measured recall and latency tradeoffs directly.</strong>
       </p>
 
       <div class="figure-card">
-        <div class="figure-label">Figure 3 · How Padding Hides an Attack</div>
-        <div class="figure-title">What Each Firewall Actually Sees as Filler Grows</div>
+        <div class="figure-label">Figure 3 · Neural Architecture Contrast</div>
+        <div class="figure-title">256-Token Short-Window Cascade vs. 8,192-Token Full-Sequence Dual-Scale MIL</div>
         <div class="figure-desc">
-          Drag the slider (or click a preset) to add harmless <code>"aaaa..."</code> filler in front of the SQL attack. Watch what all four firewalls receive once the attack crosses Alderson’s stock 4,096-character Envoy sidecar cap.
+          Pick one of four measured evasion regimes from Suites A, E, and Blind Holdout G, then drag the handle (or move the slider) to inspect how Alderson v3.0.0’s 64 KB prefilter + 256-token encoder cascade compares against FastSyntax v13.3’s 8,192-token full-sequence MIL head across prefix padding, suffix prose dilution, and Unicode homoglyphs.
         </div>
+        <div class="controls" id="fig3-mode-controls"></div>
         <div class="slider-row">
-          <label for="fig3-pad-slider">Harmless filler letters before the attack:</label>
-          <input id="fig3-pad-slider" type="range" min="0" max="16" step="0.5" value="10" />
-          <span class="slider-val" id="fig3-pad-val">10,240 chars</span>
+          <label id="fig3-pad-label" for="fig3-pad-slider">Harmless decoy syntax ahead of the payload:</label>
+          <input id="fig3-pad-slider" type="range" min="0" max="11.5" step="0.5" value="2.5" />
+          <span class="slider-val" id="fig3-pad-val">2,560 bytes</span>
         </div>
-        <div class="controls" id="fig3-pad-presets"></div>
         <div class="verdict-banner" id="fig3-pad-banner"></div>
         <div class="svg-stage" id="fig3-pad-svg"></div>
         <div class="pad-compare" id="fig3-pad-cards"></div>
       </div>
     </section>
 
-    <!-- SECTION 6: HOW IT WORKS + 5-WAY ABLATION (FIGURE 4) -->
+    <!-- SECTION 6: HOW FASTSYNTAX v13.3 WORKS + FIGURE 4 -->
     <section id="how-it-works">
-      <h2>How a 111.6 KB decoupled hybrid filter makes a decision</h2>
+      <h2>How a 121.8 KB full-sequence hybrid filter makes a decision</h2>
       <p>
-        Answering our title question directly requires opening the box. FastSyntax v12 is not a bare neural network running on raw TCP bytes, nor is it a rulebook dressed up as AI. Earlier prototypes taught us a painful lesson: when we fed regex rule scores directly into the neural network or let noisy header parsers issue hard blocks, the model memorized rule shortcuts and collapsed on unseen browser traffic (47.9% false alarms on Suite D in v11). FastSyntax v12 fixes that structurally by keeping every stage decoupled and mathematically constrained.
+        FastSyntax v13.3 is not a bare neural network running on raw TCP bytes, nor is it a thin wrapper over regex rules. It separates protocol normalization, deterministic grammar sensing, long-horizon neural sequence scoring, and monotonic decision fusion into clean, auditable stages inside one <strong>124,746-byte (121.82 KB)</strong> pure-Rust SafeTensors file (<a href="https://huggingface.co/checkbit/fastsyntax-v13.3" target="_blank" rel="noopener">download on Hugging Face</a>). For the full step-by-step equations, interactive quantized weight sliders, and decision-tree inspector, read our <a href="../how-it-works/index.html" data-cross-link="how-it-works">companion math walkthrough</a>.
       </p>
       <p>
-        Stage 0 enforces strict web-envelope standards right at the door, stopping archaic 1990s cookie<sup class="ref"><a href="#ref-10">[10]</a></sup> and mainframe charset tricks immediately, while leaving gzipped telemetry and binary beacons untouched. Stage 1 unpacks nested JSON fields and keys, GraphQL documents, form fields, XML declarations, and multipart boundaries cleanly, decoding percent-encoded Unicode before folding fullwidth look-alike characters. Stage 2 runs full-body UTF-8-safe Aho-Corasick automata, lightweight grammar lexers, and linear-time <code>O(N)</code> sensor banks adapted from Apache-2.0 OWASP CRS v4 rules. Crucially, noisy cookie and header lexer clues no longer hard-block on sight. They defer to Stage 3 so benign browser tokens never trip a rigid rule.
+        <strong>Stage 0</strong> enforces strict web-envelope standards right at the door, stopping archaic 1990s RFC 2109 cookie tricks<sup class="ref"><a href="#ref-10">[10]</a></sup> and mainframe charsets immediately. <strong>Stage 1</strong> unpacks nested JSON fields, GraphQL queries, form values, XML, and multipart boundaries cleanly up to 128 KB. It silently folds everyday typographic punctuation (curly quotes, dashes, CJK periods) so international users are not penalized, while folding cross-script Unicode TR39 homoglyphs and fullwidth syntax operators with explicit <code>[TR39_FOLDED]</code> and <code>[BIDI_CTRL]</code> tags placed right at the edit site. <strong>Stage 2</strong> runs full-body UTF-8-safe Aho-Corasick automata, AST micro-lexers, and linear-time <code>O(N)</code> OWASP CRS v4 sensors with ASCII-only word boundaries and 1 to 4 MB lazy-DFA cache headroom so noisy 16 KB inputs stay sub-millisecond.
       </p>
       <p>
-        Stage 3 pairs two strictly orthogonal learners. First, the <strong>58.5 KB INT8 neural leaf encoder</strong> reads raw subword bytes and 8 neutral byte-geometry scalars alone, with zero rule or CRS inputs, predicting both attack families and four benign-traffic morphologies (prose, telemetry, tokens, structured APIs). Second, the <strong>53.0 KB monotonic 260-tree GBDT arbiter</strong> fuses the neural scores with Stage 2 sensors using out-of-fold cluster-grouped training, domain monotonicity constraints (attack clues can only push risk up; benign morphology clues can only pull risk down), and masked length/count shortcuts so short everyday fields are never penalized. A single smooth Platt curve maps the raw tree margin to a calibrated probability with zero hand-coded post-ML overrides. Ordinary clean API calls skip Stage 3 entirely via the sub-microsecond <strong>Fast Gate</strong>.
-      </p>
-
-      <h3>What each layer actually adds: five-way matched-FPR ablation</h3>
-      <p>
-        Whenever a security engine combines parsers, sensors, and machine learning, a skeptic should ask whether the neural network pulls real weight or simply rides along behind regex rules. To prove the answer cleanly, we ran an exact five-way component ablation on both blind suites, including <strong>One-Shot Cold Blind Suite E</strong> (frozen before training began). Every variant below was evaluated on the exact same requests, reporting both full-suite metrics and ROC-AUC restricted strictly to the <code>2,486</code> ambiguous requests that actually reach Stage 3 ML.
+        <strong>Stage 3</strong> skips ordinary clean requests immediately through the sub-microsecond <strong>Fast Gate</strong>. Ambiguous leaves enter our <strong>78.51 KB</strong> SafeTensors header, 1,024-token Byte-Level BPE table (256 raw byte fallbacks, 8 structural tags, 96 pinned security primitives, and 664 learned merges), and 65,152-parameter INT8 encoder feeding a 4-block <strong>Symmetric Depthwise-Separable 1D GLU-TCN</strong> (dilations <code>[1, 3, 9, 27]</code>, kernel 5, giving a <strong>161-token bidirectional receptive field</strong> with zero gridding holes). A <strong>Dual-Scale MIL head</strong> pools 16-token micro-spans and 64-token meso-spans modulated by a bounded <strong>FiLM genre gate</strong> (<code>[0.5, 1.5]</code>) trained across six document genres (prose, HTML, access logs, JSON configs, Markdown, and short params), aggregated through learned damped LogSumExp pooling. Finally, a <strong>43.32 KB</strong> domain-monotonic <strong>200-tree GBDT arbiter</strong> (5,494 nodes) fuses neural span and genre probabilities with Stage 2 sensors, mapped through smooth Platt scaling (<code>block_th = 0.720</code>). Counterfactual twin training stratified URL paths symmetrically across benign and attack splits, pushing the URL-path shortcut audit to exactly <strong>0.5000 ROC-AUC</strong> (eliminating route-prefix leakage like <code>/api/v2/articles</code>).
       </p>
 
       <div class="table-wrap" style="margin:18px 0 24px;">
         <table>
           <thead>
             <tr>
-              <th>Ablation Variant on One-Shot Cold Blind Suite E (3,675 Requests)</th>
-              <th class="num">Recall / FPR</th>
-              <th class="num">Bal. Acc</th>
-              <th class="num">ML-Slice AUC</th>
-              <th class="num">Rec @ 2% / 5% FPR</th>
+              <th>FastSyntax v13.3 Component (SafeTensors Single-File Bundle, 70 Tensors)</th>
+              <th class="num">Exact Size</th>
+              <th>Role in the Pipeline</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><strong>M0:</strong> Deterministic Stages 0 + 2a alone (zero rules, zero ML)</td>
-              <td class="num">47.0% / 1.12%</td>
-              <td class="num">72.93%</td>
-              <td class="num">0.7849 (full)</td>
-              <td class="num">47.0% / 47.0%</td>
+              <td><strong>SafeTensors Header, Calibration &amp; 1,024-BPE Table + INT8 Encoder</strong></td>
+              <td class="num cell-good">80,390 B (78.51 KB)</td>
+              <td>6,632 B SafeTensors JSON header + 48 B calibration/LSE F32 + 3,462 B 1,024-BPE table (96 pinned exploits + 664 merges) + 70,248 B (68.60 KB) INT8 Symmetric DS-GLU-TCN (65,152 params, RF=161) + bounded FiLM Dual-Scale MIL + 6-class genre head (up to 8,192 tokens)</td>
             </tr>
             <tr>
-              <td><strong>M3a:</strong> Det + OWASP CRS PL1 sensors alone (zero ML)</td>
-              <td class="num">74.4% / 7.32%</td>
-              <td class="num">83.53%</td>
-              <td class="num">0.8761 (full)</td>
-              <td class="num">49.4% / 66.3%</td>
-            </tr>
-            <tr>
-              <td><strong>M3c:</strong> Det + Calibrated Sensors-Only GBDT (all AST/CRS, <strong>zero neural</strong>)</td>
-              <td class="num">70.1% / 1.64%</td>
-              <td class="num">84.24%</td>
-              <td class="num cell-warn">0.8157</td>
-              <td class="num">72.5% / 79.7%</td>
-            </tr>
-            <tr>
-              <td><strong>M1:</strong> Det + Decoupled <strong>58.5 KB INT8 GLU-TCN alone</strong> (no GBDT)</td>
-              <td class="num cell-good">86.1% / 3.08%</td>
-              <td class="num cell-good">91.52%</td>
-              <td class="num cell-good">0.9221</td>
-              <td class="num cell-good">82.7% / 87.7%</td>
+              <td><strong>Domain-Monotonic GBDT Meta-Arbiter</strong></td>
+              <td class="num cell-good">44,356 B (43.32 KB)</td>
+              <td>200 trees (5,494 nodes as native columnar F32/U16/U8 tensors), 5-fold out-of-fold stacked on 119,895 counterfactual rows; attack sensors strictly +1 monotonic, benign document genre strictly -1 monotonic, shortcut columns masked</td>
             </tr>
             <tr class="summary-row">
-              <td><strong>M2/M4: Full FastSyntax v12</strong> (GLU-TCN + Monotonic GBDT + Platt, 0 overrides)</td>
-              <td class="num cell-good"><strong>87.7% / 2.56%</strong></td>
-              <td class="num cell-good"><strong>92.59%</strong></td>
-              <td class="num cell-good"><strong>0.9545</strong></td>
-              <td class="num cell-good"><strong>86.1% / 91.1%</strong></td>
+              <td><strong>Complete Self-Contained SafeTensors File (<code>fastsyntax-v13.3.safetensors</code>)</strong></td>
+              <td class="num cell-good"><strong>124,746 B (121.82 KB)</strong></td>
+              <td><strong>Platt calibrated (<code>a=0.8246, b=-0.5030, block_th=0.720</code>); 333.5× smaller than Alderson v3.0.0’s 39.68 MiB loaded runtime bundle</strong></td>
             </tr>
           </tbody>
         </table>
       </div>
+
+      <h3>Does the 65K-parameter neural network actually pull the weight?</h3>
       <p>
-        The gap is unmistakable. Removing the 58.5 KB neural encoder drops ML-slice ROC-AUC from <strong>0.9545</strong> down to <strong>0.8157</strong> (<code>-0.1388 AUC</code>) and cuts recall at 2% FPR by <strong>13.6 percentage points</strong> (86.1% down to 72.5%, paired McNemar <code>230 wins vs. 46 losses</code>, <code>p = 3.22e-28</code>). On Cross-Dataset Blind Suite D, the same pattern holds cleanly: sensors-only GBDT achieves <code>0.9320</code> ML-slice AUC, the decoupled GLU-TCN alone reaches <code>0.9559</code>, and full v12 reaches <strong><code>0.9708</code></strong> (<code>ECE = 0.0329</code>, McNemar <code>493 vs. 141</code>, <code>p = 3.62e-44</code>).
+        A fair skeptical question on any hybrid firewall is whether the neural network is doing real work or quietly riding behind OWASP CRS regexes. To isolate each component cleanly, we ran a five-way ablation in-process over the exact locked <code>fastsyntax-v13.3.safetensors</code> artifact, calibrating every learned arm strictly on disjoint <code>cal_v13</code> (1.85% FPR cap) with zero peeking at Cold Blind Suite E or Blind Holdout G (full counts recorded under <code>ablation_v13_3</code> in <a href="experiment_results.json">experiment_results.json</a>):
+      </p>
+
+      <div class="table-wrap" style="margin:14px 0 18px;">
+        <table>
+          <thead>
+            <tr>
+              <th>FastSyntax v13.3 Ablation Arm (Calibrated Strictly on <code>cal_v13</code>)</th>
+              <th class="num">Cold Blind Suite E (3,675)<br/>Rec / FPR / BalAcc</th>
+              <th class="num">Blind Holdout G (1,600)<br/>Rec / FPR / BalAcc</th>
+              <th>What It Isolates</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Stage 0 &amp; 2a Deterministic Guards Only</strong></td>
+              <td class="num" style="white-space:nowrap;">47.0 / 1.08 / 72.95</td>
+              <td class="num" style="white-space:nowrap;">23.1 / 0.00 / 61.56</td>
+              <td>Hard envelope &amp; raw-gadget floor alone; misses over half of Suite E and 77% of Holdout G.</td>
+            </tr>
+            <tr>
+              <td><strong>2. Stage 2 CRS + AST Sensors (Raw Rule Union, Zero ML)</strong></td>
+              <td class="num cell-bad" style="white-space:nowrap;">83.7 / 33.28 / 75.23</td>
+              <td class="num cell-bad" style="white-space:nowrap;">90.8 / 28.57 / 81.10</td>
+              <td>Unweighted OR-logic over all 28 OWASP CRS, AST &amp; DFA sensors raises false alarms sharply without per-route exclusions.</td>
+            </tr>
+            <tr>
+              <td><strong>3. Stage 2 Sensors-Only Monotonic GBDT (Zero Neural Weights)</strong></td>
+              <td class="num" style="white-space:nowrap;">65.5 / 2.48 / 81.48</td>
+              <td class="num" style="white-space:nowrap;">42.4 / 0.00 / 71.22</td>
+              <td>Same 200-tree GBDT trained on all 28 CRS/AST/DFA sensors loses recall sharply inside a low-FPR cap.</td>
+            </tr>
+            <tr>
+              <td><strong>4. Stage 0/2a + v13.3 Neural Encoder Alone (Zero CRS/AST &amp; Zero GBDT)</strong></td>
+              <td class="num cell-good" style="white-space:nowrap;"><strong>86.8 / 3.96 / 91.42</strong></td>
+              <td class="num cell-good" style="white-space:nowrap;"><strong>89.6 / 4.57 / 92.49</strong></td>
+              <td>Single scalar neural <code>leaf_logit</code> jumps <strong>+9.9 pp</strong> on Suite E and <strong>+21.3 pp</strong> (+47.2 pp recall) on Holdout G over sensors-only GBDT.</td>
+            </tr>
+            <tr class="summary-row">
+              <td><strong>5. Full FastSyntax v13.3 (SafeTensors, 121.82 KB)*</strong></td>
+              <td class="num cell-good" style="white-space:nowrap;"><strong>88.1 / 2.84 / 92.62</strong></td>
+              <td class="num" style="white-space:nowrap;">84.0 / 4.71 / 89.64</td>
+              <td>Fusing neural + genre + sensors cuts Suite E FPR by 1.12 pp and lifts recall, while trading 5.6 pp of long-doc needle recall on Holdout G.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p style="font-size:0.84rem;color:var(--muted);margin-top:-8px;">
+        *In-process Rust <code>v13_bridge</code> on <code>fastsyntax-v13.3.safetensors</code>: Full v13.3 scores 88.1% / 2.84% (92.62% BalAcc) in-process vs. 87.9% / 2.80% (92.56% BalAcc) over live Docker HTTP on Suite E, and an identical 84.0% / 4.71% (89.64% BalAcc) on Blind Holdout G.
       </p>
 
       <p>
-        Click through the five realistic scenarios below to watch an incoming request travel across the stages. That answers one clear question: <strong>Why does an ordinary checkout call finish in under a millionth of a second while disguised attacks get unpacked and stopped?</strong>
+        Click through the five realistic scenarios below to watch an incoming request travel across the stages. <strong>Why does an ordinary checkout call exit almost immediately while Unicode disguises and prose-camouflaged breakouts get unpacked and stopped?</strong>
       </p>
 
       <div class="figure-card">
         <div class="figure-label">Figure 4 · Interactive Pipeline Tracer</div>
-        <div class="figure-title">Follow Five Different Requests Through FastSyntax’s Five Stages</div>
+        <div class="figure-title">Follow Five Different Requests Through FastSyntax v13.3’s Five Stages</div>
         <div class="figure-desc">
-          Pick a request to watch the packet move stage by stage. Ordinary JSON exits early via the top green Fast Gate bypass and skips the ML arbiter entirely, while a legacy cookie trick stops at Stage 0.
+          Pick a request to watch the packet move stage by stage. Ordinary JSON exits early via the top green Fast Gate bypass and skips the 121.8 KB ML stage entirely, while a legacy cookie trick stops at Stage 0.
         </div>
         <div class="controls" id="fig4-pipe-controls"></div>
         <div class="svg-stage" id="fig4-pipe-svg"></div>
         <div id="fig4-pipe-trace"></div>
         <details class="eng-note">
-          <summary>Engineering specifications: v12 architecture, quantization, calibration, and numerical parity</summary>
+          <summary>Engineering specifications: v13.3 SafeTensors format, SIMD kernels, and training-data hygiene</summary>
           <p>
-            The compiled <code>.cbsx</code> v6 model bundle is <strong>114,254 bytes (111.58 KB)</strong> and runs 100% lock-free in pure Rust (using <code>memchr</code> and Rust’s guaranteed linear-time <code>regex</code> crate, with zero Python, ONNX, or C/C++ FFI; <code>checkbit-core</code> remains untouched and zero-dependency). Inside the bundle are: (1) 256 learned security and prose byte subwords (<code>vocab=384</code>), (2) a decoupled <strong>51,949-parameter, 58.53 KB</strong> INT8 3-block Dilated Causal GLU-TCN leaf encoder (<code>dim=48</code>, <code>kernel=5</code>, <code>dilations=[1, 3, 9]</code>, <code>max_seq_len=96</code>, 4 coarse HTTP channel embeddings, attention + max pooling fused with 8 neutral byte-geometry scalars only into 12 logits covering 8 attack + 4 benign-morphology channels), (3) a <strong>53.05 KB</strong> exact-FP32 domain-monotonic 260-tree depth-5 GBDT meta-arbiter (6,724 nodes trained via true 5-fold cluster-grouped out-of-fold stacking on <code>111,091</code> ML-slice rows with shape/count/length shortcuts masked out), and (4) smooth Platt probability calibration (<code>a=0.8982, b=1.0150</code>, <code>block_th=0.550</code>, <code>watch_th=0.303</code>) fitted strictly on a disjoint 60-website calibration split (<code>15-bin ECE = 0.0328</code> on cold Suite E, zero post-GBDT heuristic overrides). Training corpora are strictly <strong>Apache-2.0, MIT, BSD-3-Clause, and CC0</strong> plus original synthetic rows (zero <code>CC-BY-SA-4.0</code> rows, 0/14,027 exact overlap against Suites A–E). Rust vs. PyTorch QAT parity is <code>2.3e-5</code> max abs diff (<code>1.5e-5</code> in ONNX Runtime), and all 109 workspace unit tests plus 8 live proxy integration tests pass.
+            The standard <a href="https://huggingface.co/checkbit/fastsyntax-v13.3" target="_blank" rel="noopener"><code>fastsyntax-v13.3.safetensors</code></a> file (70 native tensors, <code>124,746 B</code>, SHA-256 <code>96d9672ba562227a6bf60ce63f651c4c60b079c3e351d3ac535ddde7a00d6aa7</code>, loaded via Rust <code>safetensors v0.8.0</code> with <code>0.0</code> max abs diff and <code>0</code> bit mismatches across all 16,447 benchmark requests) runs 100% lock-free in pure Rust with tiled INT8 SIMD kernels (ARMv8.2 <code>vdotq_s32</code> with runtime feature detection and x86_64 AVX2 <code>_mm256_maddubs_epi16</code> parity; PyTorch QAT vs. Rust INT8 Pearson <code>r = 0.999971</code>). Factorized embeddings (<code>1,024 × 24 → 48</code>) keep vocabulary expansion cheap while linear greedy longest-match tokenization preserves O(N) proxy speed. Training data consists of <code>119,895</code> counterfactual rows built from strictly permissive Apache-2.0, MIT, BSD-3-Clause, and CC0 sources plus original synthetic generators (including real MIT email templates, rendered Apache-2.0 HTML docs, and containerized Nginx/Envoy/CI logs), verified at <code>0.5000</code> URL-path shortcut AUC and zero overlap against Suites A–E and Blind Holdout G.
           </p>
         </details>
       </div>
     </section>
 
-    <!-- SECTION 7: FIVE INDEPENDENT BENCHMARKS: D3 DUMBBELL CHART (FIGURE 5) -->
+    <!-- SECTION 7: SEVEN INDEPENDENT BENCHMARKS: D3 DUMBBELL CHART (FIGURE 5) -->
     <section id="benchmarks">
-      <h2>Putting all four through five independent tests</h2>
+      <h2>Putting all six configurations through seven independent tests</h2>
       <p>
-        Any single test suite can flatter whoever assembled it. To measure how every firewall behaves when traffic shifts to unfamiliar websites, encodings, and exploit repositories, we ran all engines live in pinned 4-CPU Docker across <strong>14,027 HTTP requests</strong> spanning five distinct suites:
+        Any single test suite can flatter whoever assembled it. To measure how every firewall behaves when traffic shifts across APIs, real Chrome browsing sessions, obfuscated bypasses, 14 KB documents, and an untouched external corpus, we ran all six configurations live in Docker across <strong>16,447 HTTP requests</strong> spanning seven suites:
       </p>
 
       <ul class="suite-list">
         <li>
-          <strong>Suite A: Modern APIs, Evasion Tricks &amp; Technical Writing (1,600 requests).</strong> Unseen attacks from the official OWASP Core Rule Set runner (<a href="https://github.com/coreruleset/go-ftw" target="_blank" rel="noopener"><code>go-ftw</code></a><sup class="ref"><a href="#ref-2">[2]</a></sup>) and Wallarm’s <a href="https://github.com/wallarm/gotestwaf" target="_blank" rel="noopener"><code>GoTestWAF</code></a><sup class="ref"><a href="#ref-3">[3]</a></sup> paired with 600 disguised evasions across ten published techniques<sup class="ref"><a href="#ref-7">[7]</a></sup><sup class="ref"><a href="#ref-8">[8]</a></sup><sup class="ref"><a href="#ref-10">[10]</a></sup>, plus 500 benign requests covering REST APIs, GraphQL, 4 KB JSON, and 250 unseen security guides from the <a href="https://github.com/OWASP/CheatSheetSeries" target="_blank" rel="noopener">OWASP CheatSheetSeries</a><sup class="ref"><a href="#ref-11">[11]</a></sup>.
+          <strong>Suite A: Modern APIs, Evasion Tricks &amp; Technical Writing (1,600 requests).</strong> Unseen attacks from OWASP CRS <a href="https://github.com/coreruleset/go-ftw" target="_blank" rel="noopener"><code>go-ftw</code></a><sup class="ref"><a href="#ref-2">[2]</a></sup> and <a href="https://github.com/wallarm/gotestwaf" target="_blank" rel="noopener"><code>GoTestWAF</code></a><sup class="ref"><a href="#ref-3">[3]</a></sup> paired with 600 disguised evasions across ten published techniques<sup class="ref"><a href="#ref-7">[7]</a></sup><sup class="ref"><a href="#ref-8">[8]</a></sup><sup class="ref"><a href="#ref-10">[10]</a></sup>, plus 500 benign requests covering REST APIs, GraphQL, 4 KB JSON, and 250 unseen guides from the <a href="https://github.com/OWASP/CheatSheetSeries" target="_blank" rel="noopener">OWASP CheatSheetSeries</a><sup class="ref"><a href="#ref-11">[11]</a></sup>.
         </li>
         <li>
-          <strong>Suite B: Unseen Real-World Browser Traffic &amp; Bypasses (1,992 requests).</strong> <a href="https://github.com/chaitin/blazehttp" target="_blank" rel="noopener">Chaitin’s <code>BlazeHTTP</code></a><sup class="ref"><a href="#ref-13">[13]</a></sup> (650 real-world attacks and 1,000 genuine Chrome captures) paired with <a href="https://github.com/nemesida-waf/waf_bypass" target="_blank" rel="noopener">Nemesida’s <code>waf_bypass</code></a><sup class="ref"><a href="#ref-14">[14]</a></sup> (339 obfuscated bypasses across 17 categories plus 3 benign edge-cases).
+          <strong>Suite B: Unseen Real-World Browser Traffic &amp; Bypasses (1,992 requests).</strong> <a href="https://github.com/chaitin/blazehttp" target="_blank" rel="noopener">Chaitin’s <code>BlazeHTTP</code></a><sup class="ref"><a href="#ref-13">[13]</a></sup> (650 real-world attacks and 1,000 genuine Chrome captures) paired with <a href="https://github.com/nemesida-waf/waf_bypass" target="_blank" rel="noopener">Nemesida’s <code>waf_bypass</code></a><sup class="ref"><a href="#ref-14">[14]</a></sup> (339 obfuscated bypasses across 17 categories plus 3 benign edge cases).
         </li>
         <li>
           <strong>Suite C: Industry WAF Comparison Corpus (1,400 requests).</strong> A stratified sample across all seven attack families from <a href="https://github.com/openappsec/waf-comparison-project" target="_blank" rel="noopener">Open-Appsec’s WAF Comparison Project 2026 (WCP-2026)</a><sup class="ref"><a href="#ref-9">[9]</a></sup>.
         </li>
         <li>
-          <strong>Suite D: Cross-Dataset Cold Blind Suite (5,360 requests).</strong> Three independent academic corpora (ECML/PKDD 2007, CSIC 2010, and HTTPParams), 1,500 live Chrome visits from 50 websites, and 400 gray-box stress probes designed to test slot dilution, 129-field JSON overflow, intra-field padding, and cookie smuggling.
+          <strong>Suite D: Cross-Dataset Cold Blind Suite (5,360 requests).</strong> Three independent academic corpora (ECML/PKDD 2007, CSIC 2010, and HTTPParams), 1,500 live Chrome visits from 50 websites, and 400 gray-box stress probes testing slot dilution, 129-field JSON overflow, 1 KB intra-field padding, and cookie smuggling.
         </li>
         <li>
-          <strong>Suite E: One-Shot Cold Blind Suite (3,675 requests, frozen pre-training).</strong> Sealed with SHA-256 <code>fc0dedad86ec0f9d...</code> before v12 training began and touched once at the end. Combines 775 unseen FuzzDB and PayloadsAllTheThings exploits, 400 gray-box stress probes, 1,600 live Chrome captures from 79 disjoint websites (non-overlapping sites from the WCP-2026 live crawl), 400 real technical documents, and 500 international Unicode API requests.
+          <strong>Suite E: One-Shot Cold Blind Suite (3,675 requests).</strong> Sealed with SHA-256 <code>fc0dedad86ec0f9d...</code> combining 775 unseen FuzzDB and PayloadsAllTheThings exploits, 400 gray-box stress probes, 1,600 live Chrome captures from 79 disjoint websites, 400 real technical documents, and 500 international Unicode API requests.
+        </li>
+        <li>
+          <strong>Blind Holdout G: Long-Document, Buried-Needle &amp; Unicode Stress (1,600 requests).</strong> Untouched SHA-256-frozen suite (<code>26513bad7f1bc2c4...</code>): 900 unseen attacks spanning 8 KB to 12 KB mid-field decoys, tiny buried needles, 4×4 KB multi-leaf floods, HTML/log injections, unseen CVEs, and Unicode TR39/BiDi homoglyphs, paired with 700 benign requests across 6 KB raw HTML emails, 8 KB server access logs, 14 KB prose, 4×4 KB JSON, multilingual APIs, cookies/telemetry, and clean REST routes.
+        </li>
+        <li>
+          <strong>External GoTestWAF Suite: Read-Only Third-Party Loader (820 HTTP requests).</strong> Loaded directly from upstream <a href="https://github.com/wallarm/gotestwaf" target="_blank" rel="noopener"><code>wallarm/gotestwaf</code></a> YAML testcases (<code>679</code> attacks across Plain, URL, and 235 <code>Base64Flat</code> encodings plus <code>141</code> <code>false-pos/texts.yml</code> benign strings; 2 gRPC cases excluded). For full provenance disclosure, <strong>55 of 208</strong> raw YAML payload strings (<strong>53 of 206</strong> HTTP-only payloads) match case-insensitive strings present in <code>train_v13</code> before encoding or placeholder wrapping.
         </li>
       </ul>
 
       <p>
-        Across all five suites, FastSyntax v12 solves the seesaw that broke earlier iterations. On <strong>Suites A–C</strong>, it catches <strong>90.1%</strong> of attacks at just <strong>6.92%</strong> false alarms (<strong>91.60% Balanced Accuracy</strong>, <strong>93.34% F1</strong>). On <strong>BlazeHTTP’s 1,000 live Chrome visits</strong>, false alarms drop from <strong>31.6%</strong> in v11 down to <strong>4.3%</strong> in v12, nearly four times cleaner than ModSecurity PL1 (<strong>16.4%</strong>) and Coraza PL1 (<strong>16.5%</strong>). On <strong>Nemesida WAF-Bypass</strong>, v12 catches <strong>93.8%</strong> (318/339 vs. 77.6% ModSecurity PL1 and 87.6% ModSecurity PL2), beating or tying ModSecurity PL1 in <strong>all 17 categories</strong> (14 wins, 3 ties, 0 losses) and hitting <strong>100%</strong> in 10 categories including 120/120 XSS. On <strong>WCP-2026</strong>, v12 reaches <strong>96.8%</strong> (1,355/1,400 vs. 92.7% ModSecurity PL1), hitting 100% on XSS, Shellshock, and XXE.
+        The combined picture is clear and balanced. On <strong>Combined Suites A–E (14,027 requests)</strong>, <strong>FastSyntax v13.3 achieves the highest Balanced Accuracy at 92.2%</strong> (<strong>88.1%</strong> catch / <strong>3.7%</strong> FP), ahead of <strong>Alderson v3.0.0</strong> (<strong>88.9%</strong>) by +3.3 pp, <strong>ModSecurity PL1</strong> (<strong>82.3%</strong>) by +9.9 pp, and <strong>Coraza PL1</strong> (<strong>78.5%</strong>) by +13.7 pp. FastSyntax v13.3 opens its widest margins on <strong>Suite E</strong> (<strong>92.6%</strong> vs. <strong>80.0%</strong> for Alderson v3.0.0, with strong recall on FuzzDB CMDi 94.2% vs. 31.9%, LFI 88.0% vs. 45.0%, open redirects 100.0% vs. 0.0%, 2 KB padding 91.0% vs. 58.0%, Top-4 dilution 100.0% vs. 60.0%, and real technical docs 2.3% vs. 20.5% FP) and on <strong>Suite A</strong> (<strong>90.0%</strong> vs. <strong>80.8%</strong>).
       </p>
       <p>
-        The real test is what happens on brand-new unseen traffic. On <strong>Cross-Dataset Blind Suite D</strong>, v12 holds <strong>90.3%</strong> catch at <strong>6.43%</strong> false alarms (<strong>91.91% Balanced Accuracy</strong>), posting <strong>0.0%</strong> false alarms on HTTPParams normal APIs, <strong>0.8%</strong> on CSIC 2010 normal traffic, and <strong>4.0%</strong> on 50-site Chrome visits (compared to 17.1% for ModSecurity PL1 and 24.9% for Coraza PL1). On <strong>One-Shot Cold Blind Suite E</strong>, v12 catches <strong>87.5%</strong> overall (<strong>91.0%</strong> on external third-party exploits) at just <strong>3.24%</strong> false alarms (<strong>2.84%</strong> strict <code>403</code>), leading ModSecurity PL1 on both attacks (<code>128 vs. 54</code> paired wins) and benign traffic (<code>443 vs. 42</code> paired wins, <code>p = 3.10e-75</code>).
+        At the same time, <strong>Alderson v3.0.0</strong> leads cleanly on three suites. It leads <strong>Suite B</strong> (<strong>96.1%</strong> vs. FastSyntax’s <strong>88.3%</strong>, catching <strong>96.0%</strong> of BlazeHTTP attacks vs. 72.3% at 0.2% Chrome FP), leads <strong>Blind Holdout G</strong> (<strong>93.0%</strong> vs. <strong>89.6%</strong>, posting <strong>0.0% FP</strong> across all 700 benign docs including 0% on 8 KB access logs where FastSyntax v13.3 flags 32%, while FastSyntax scores highest on Unicode TR39/BiDi at <strong>99.0%</strong> vs. <strong>36.0%</strong>), posts lower live-Chrome FPR across Suites D and E (<strong>0.6% to 1.1%</strong> vs. <strong>2.5% to 3.8%</strong>), and leads <strong>GoTestWAF</strong> (<strong>88.1%</strong> vs. <strong>76.8%</strong> all, and <strong>88.9%</strong> vs. <strong>86.9%</strong> Plain+URL) because its pipeline catches <strong>81.7%</strong> of <code>Base64Flat</code> attacks versus FastSyntax’s 30.2% and holds <code>false-pos/texts.yml</code> to <strong>8.5%</strong> FP versus 14.9% (even while FastSyntax leads all six configurations on GoTestWAF Plain+URL recall at <strong>88.7%</strong>, <code>394/444</code>, including <strong>100.0%</strong> on OWASP SQLi/NoSQLi, SSTI/SSI, and Path Traversal). Both neural engines substantially outperform untuned OWASP CRS defaults across every suite, particularly on 6 KB raw HTML emails where both neural models score <strong>0.0% FP</strong> against untuned ModSecurity and Coraza PL1’s <strong>100.0% FP</strong>.
       </p>
       <p>
-        Rather than making you hunt through raw fractions, the chart below sorts every category from FastSyntax’s biggest advantage at the top down to where ModSecurity PL1 leads at the bottom. Switch tabs to inspect Cold Blind Suite E, Cross-Dataset Suite D, or any of the three original suites. <strong>Where does a 111.6 KB decoupled filter pull ahead, and which narrow edge cases remain?</strong>
+        Switch tabs below to inspect every suite down to the individual subgroup, and click <strong>“Ribbon vs”</strong> in the legend to toggle the gap ribbons between ModSecurity PL1 and Alderson v3.0.0. <strong>Where does a 121.8 KB full-sequence model pull ahead, and where does a 39.68 MiB neural sidecar or classic rulebook still lead?</strong>
       </p>
 
       <div class="figure-card">
         <div class="figure-label">Figure 5 · Visual Category Comparison</div>
-        <div class="figure-title">Where FastSyntax v12 Pulls Ahead vs. Where Regex Rulebooks Lead</div>
+        <div class="figure-title">Where FastSyntax v13.3 Pulls Ahead vs. Where Peers Lead</div>
         <div class="figure-desc">
-          Each row plots all four primary firewalls on one shared scale. A green ribbon marks categories where FastSyntax v12 beats ModSecurity PL1, while an amber ribbon marks where ModSecurity leads. Hover any row for exact counts, or highlight one engine in the legend.
+          Each row plots all four primary firewalls on one shared scale. A green ribbon marks categories where FastSyntax v13.3 beats the selected comparison baseline; toggle the baseline chip in the legend between ModSecurity PL1 and Alderson v3.0.0, or hover any row for exact counts.
         </div>
         <div class="controls" id="fig5-breakdown-controls"></div>
         <div class="legend-bar" id="fig5-legend"></div>
@@ -340,78 +414,86 @@
           <div id="fig5-raw-table"></div>
         </details>
         <details class="eng-note">
-          <summary>Complete 5-suite pinned 4-CPU scoreboard (Suites A–C, Blind Suite D, and One-Shot Cold Blind Suite E)</summary>
+          <summary>Complete 6-engine × 7-suite Docker scoreboard (16,447 requests per engine, 0-missing accounting on A–E &amp; Holdout G)</summary>
           <div class="table-wrap" style="margin-top:12px;">
             <table>
               <thead>
                 <tr>
-                  <th>Engine Configuration (All <code>--cpus=4</code>, 4 workers)</th>
+                  <th>Engine Configuration</th>
                   <th class="num">Suites A–C (4,992)<br/>Rec / FPR / BalAcc</th>
-                  <th class="num">Blind Suite D (5,360)<br/>Rec / FPR / BalAcc</th>
-                  <th class="num">Cold Suite E (3,675)<br/>Rec / FPR / BalAcc</th>
-                  <th class="num">RAM (4w)</th>
+                  <th class="num">Suite D (5,360)<br/>Rec / FPR / BalAcc</th>
+                  <th class="num">Suite E (3,675)<br/>Rec / FPR / BalAcc</th>
+                  <th class="num">Combined A–E (14,027)<br/>Rec / FPR / BalAcc</th>
+                  <th class="num">Blind Holdout G (1,600)<br/>Rec / FPR / BalAcc</th>
+                  <th class="num">GoTestWAF All / Plain+URL<br/>BalAcc</th>
+                  <th class="num">Loaded RAM</th>
                 </tr>
               </thead>
               <tbody>
                 <tr class="summary-row">
-                  <td><strong>FastSyntax v12</strong> (111.6 KB, stateless)</td>
-                  <td class="num cell-good"><strong>90.1% / 6.92% / 91.60%</strong></td>
-                  <td class="num cell-good"><strong>90.3% / 6.43% / 91.91%</strong></td>
-                  <td class="num cell-good"><strong>87.5% / 3.24% / 92.12%</strong></td>
-                  <td class="num">56.2 MiB</td>
+                  <td><strong>FastSyntax v13.3</strong> (121.8 KB)</td>
+                  <td class="num cell-good"><strong>88.5 / 3.4 / 92.5</strong></td>
+                  <td class="num cell-good"><strong>87.7 / 4.7 / 91.5</strong></td>
+                  <td class="num cell-good"><strong>87.9 / 2.8 / 92.6</strong></td>
+                  <td class="num cell-good"><strong>88.1 / 3.7 / 92.2</strong></td>
+                  <td class="num">84.0 / 4.7 / 89.6</td>
+                  <td class="num">76.8 / 86.9</td>
+                  <td class="num">91.6 MiB</td>
                 </tr>
                 <tr>
-                  <td>ModSecurity v3 (CRS v4 PL1)</td>
-                  <td class="num">83.0% / 12.84% / 85.08%</td>
-                  <td class="num">89.2% / 24.70% / 82.25%</td>
-                  <td class="num">81.2% / 19.28% / 80.96%</td>
-                  <td class="num">49.6 MiB</td>
+                  <td><strong>Alderson v3.0.0</strong> (39.68 MiB)</td>
+                  <td class="num">86.1 / 1.9 / 92.1</td>
+                  <td class="num">79.8 / 1.2 / 89.3</td>
+                  <td class="num">64.5 / 4.6 / 80.0</td>
+                  <td class="num">80.4 / 2.6 / 88.9</td>
+                  <td class="num cell-good"><strong>86.0 / 0.0 / 93.0</strong></td>
+                  <td class="num cell-good"><strong>88.1 / 88.9</strong></td>
+                  <td class="num cell-warn">346.0 MiB</td>
                 </tr>
                 <tr>
-                  <td>Coraza v0.6.0 (CRS v4 PL1, Envoy Wasm)</td>
-                  <td class="num">80.5% / 16.10% / 82.19%</td>
-                  <td class="num">87.8% / 27.77% / 80.01%</td>
-                  <td class="num">81.2% / 30.04% / 75.58%</td>
-                  <td class="num cell-bad">421.1 MiB</td>
+                  <td>ModSecurity v3 (CRS 4.32.0 PL1)</td>
+                  <td class="num">83.0 / 12.8 / 85.1</td>
+                  <td class="num">89.2 / 24.7 / 82.2</td>
+                  <td class="num">81.2 / 19.3 / 81.0</td>
+                  <td class="num">84.8 / 20.2 / 82.3</td>
+                  <td class="num">83.1 / 28.6 / 77.3</td>
+                  <td class="num">71.5 / 84.5</td>
+                  <td class="num cell-good">56.6 MiB</td>
                 </tr>
                 <tr>
-                  <td>FastSyntax v10 (126.6 KB, earlier profile)</td>
-                  <td class="num">83.1% / 9.18% / 86.97%</td>
-                  <td class="num">91.0% / 16.40% / 87.31%</td>
-                  <td class="num">73.5% / 23.20% / 75.17%</td>
-                  <td class="num cell-good"><strong>8.8 MiB</strong></td>
+                  <td>Coraza v0.6.0 (CRS 4.14.0 PL1)*</td>
+                  <td class="num">80.5 / 16.1 / 82.2</td>
+                  <td class="num">87.8 / 27.8 / 80.0</td>
+                  <td class="num">81.2 / 30.0 / 75.6</td>
+                  <td class="num">83.1 / 26.1 / 78.5</td>
+                  <td class="num">79.2 / 29.0 / 75.1</td>
+                  <td class="num">68.4 / 80.3</td>
+                  <td class="num cell-bad">431.6 MiB</td>
                 </tr>
                 <tr>
-                  <td>FastSyntax v11 (110.9 KB, uncalibrated proto)</td>
-                  <td class="num">95.4% / 25.15% / 85.13%</td>
-                  <td class="num cell-bad">98.3% / 47.93% / 75.19%</td>
-                  <td class="num cell-warn">93.1% / 37.32% / 77.89%</td>
-                  <td class="num">68.6 MiB</td>
+                  <td>ModSecurity v3 (CRS 4.32.0 PL2)</td>
+                  <td class="num cell-warn">91.2 / 36.8 / 77.2</td>
+                  <td class="num cell-bad">96.4 / 58.7 / 68.8</td>
+                  <td class="num cell-bad">90.3 / 60.0 / 65.2</td>
+                  <td class="num cell-bad">92.8 / 54.5 / 69.2</td>
+                  <td class="num cell-bad">97.7 / 78.6 / 59.5</td>
+                  <td class="num">66.6 / 74.7</td>
+                  <td class="num cell-good">45.0 MiB</td>
                 </tr>
                 <tr>
-                  <td>ModSecurity v3 (CRS v4 PL2)</td>
-                  <td class="num cell-warn">91.2% / 36.79% / 77.19%</td>
-                  <td class="num cell-bad">96.4% / 58.73% / 68.85%</td>
-                  <td class="num cell-bad">90.3% / 59.96% / 65.17%</td>
-                  <td class="num">44.3 MiB</td>
-                </tr>
-                <tr>
-                  <td>Coraza v0.6.0 (CRS v4 PL2, Envoy Wasm)</td>
-                  <td class="num cell-warn">89.0% / 38.72% / 75.14%</td>
-                  <td class="num cell-bad">96.2% / 61.90% / 67.14%</td>
-                  <td class="num cell-bad">89.9% / 63.88% / 63.00%</td>
-                  <td class="num cell-bad">441.5 MiB</td>
-                </tr>
-                <tr>
-                  <td>Alderson v1 (Envoy 4 KB stock cap)</td>
-                  <td class="num cell-bad">31.8% / 0.53% / 65.63%</td>
-                  <td class="num cell-bad">40.7% / 0.00% / 70.34%</td>
-                  <td class="num cell-bad">31.3% / 0.40% / 65.46%</td>
-                  <td class="num cell-bad">425.6 MiB</td>
+                  <td>Coraza v0.6.0 (CRS 4.14.0 PL2)*</td>
+                  <td class="num cell-warn">89.0 / 38.7 / 75.1</td>
+                  <td class="num cell-bad">96.2 / 61.9 / 67.1</td>
+                  <td class="num cell-bad">89.9 / 63.9 / 63.0</td>
+                  <td class="num cell-bad">91.6 / 57.6 / 67.0</td>
+                  <td class="num cell-bad">97.7 / 73.7 / 62.0</td>
+                  <td class="num">67.0 / 74.3</td>
+                  <td class="num cell-bad">449.5 MiB</td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <p style="font-size:0.79rem;margin-top:8px;">*Stock Coraza v0.6.0 returns HTTP <code>413</code> on GoTestWAF’s 3 128 KB body cases (131,126 to 131,168 B exceeding its default <code>SecRequestBodyNoFilesLimit 131072</code>); all 36 runs across Suites A–E and Holdout G passed exact <code>403 + 400 + 200 == total</code> accounting.</p>
         </details>
       </div>
     </section>
@@ -420,28 +502,29 @@
     <section id="speed-memory">
       <h2>Speed and memory at human scale</h2>
       <p>
-        Accuracy only tells half the story of running a firewall in production. Opening a single modern webpage rarely sends just one request. Behind the scenes, a browser often fires dozens of tiny API calls to check your session, fetch prices, load comments, and save drafts. If a gatekeeper adds ten or sixty milliseconds to every call, those delays quietly pile up. During a traffic surge, slow inspection clogs server workers until ordinary customers begin seeing timeouts.
+        Accuracy only tells half the story of running a firewall in production. Opening a single modern webpage rarely sends just one request. Behind the scenes, a browser often fires dozens of tiny API calls to check sessions, fetch prices, load comments, and save drafts. If a gatekeeper adds several milliseconds to every call, those delays quietly pile up until traffic surges saturate server workers.
       </p>
       <p>
-        Memory adds up just as quickly. Modern cloud applications rarely rely on a single giant proxy. Instead, they deploy dozens or hundreds of lightweight proxy containers across edge regions and clusters. FastSyntax v12 pre-warms its linear-time automatons at startup (eliminating cold first-request latency spikes), idling at <strong>30.4 MiB</strong> across four workers and settling at <strong>56.2 MiB</strong> under load in our 5-suite Docker container benchmark. That sits right beside ModSecurity PL1’s <strong>49.6 MiB</strong>, while remaining <strong>7.5 times smaller</strong> than Envoy Proxy-WASM Coraza (<strong>421.1 MiB</strong>) and Alderson’s ONNX sidecar (<strong>425.6 MiB</strong>). Note that Coraza’s 421.1 MiB footprint reflects Envoy instantiating four V8 WebAssembly runtimes; standalone native Go Coraza uses less memory.
+        Under identical concurrency-8 load on Apple M4 Docker Desktop (<code>29.10.2</code>, <code>linux/arm64</code>, kernel <code>7.0.14-linuxkit</code>), <strong>FastSyntax v13.3</strong> clears small clean GETs in <strong>0.29 ms</strong> p50 (<strong>21,786 req/s</strong>), which is <strong>1.67×</strong> Alderson v3.0.0’s throughput (<strong>13,021 req/s</strong>, 0.58 ms), <strong>4.4×</strong> ModSecurity PL1 (<strong>4,961 req/s</strong>, 1.51 ms), and <strong>8.2×</strong> Coraza PL1 (<strong>2,656 req/s</strong>, 2.62 ms). On clean 1 KB JSON POSTs, FastSyntax v13.3 posts <strong>0.76 ms</strong> p50 (<strong>9,566 req/s</strong>), <strong>2.7×</strong> faster than ModSecurity PL1 (2.04 ms), <strong>4.4×</strong> faster than Coraza PL1 (3.31 ms), and <strong>10.8×</strong> faster than Coraza PL2 (8.24 ms), while coming out in a virtual tie with Alderson v3.0.0 at <strong>0.73 ms</strong> (<strong>10,401 req/s</strong>). Note two structural details right beside these numbers: FastSyntax ran inside a standalone pure-Rust proxy (4 vCPUs), whereas Coraza and Alderson ran behind Envoy, and Alderson’s two-container split (Envoy <code>--cpus=4</code> plus <code>aldersond --cpus=4</code> on our 10-vCPU VM) gave it up to <strong>8 vCPUs</strong> total versus 4 vCPUs for each single-container engine.
       </p>
       <p>
-        Profiling worst-case long payloads later surfaced two important latency and memory lessons for our zero-retrain hardening update (detailed in <a href="#decoy-hardening">Section 9 below</a>). First, raising the finite-state pattern cache (lazy-DFA cache) on our five linear-time regex banks from 256 KB to 1 to 4 MB stopped silent matcher fallbacks on dense 4 KB storms, cutting regex scan time <strong>93.5×</strong> (from <strong>7,855 µs</strong> down to <strong>47 to 84 µs</strong>) and holding flat at <strong>47 µs</strong> even on 16 KB mixed non-ASCII UTF-8 payloads (because ASCII-only word boundaries prevent Unicode fallback). In that upgraded 1 to 4 MB cache build, pooled lazy-DFA caches grow from <strong>39.6 MiB</strong> single-thread to <strong>109.0 MiB</strong> across 16 concurrent worker threads (roughly <strong>+4.3 MiB per active thread</strong>, clearing 3,200 concurrent scans in 42.2 ms). Second, enforcing a shared <strong>2,048-token per-request rollover cap</strong> (where unused token budget from shorter fields rolls over to longer ones across the Top-4 selected fields) keeps multi-field 4×4 KB non-repetitive JSON floods bounded at <strong>10.5 ms</strong> median (down from 18.3 ms, max down from 23.2 ms to 16.9 ms), while 4 KB benign payloads drop <strong>9.5×</strong> (10.15 ms down to 1.07 ms) and 16 KB repetitive stress drops <strong>51×</strong> (16.16 ms down to 314 µs).
+        Memory shows a clear, honest tradeoff as well. FastSyntax v13.3 idles at <strong>30.4 MiB</strong> and settles at <strong>91.6 MiB</strong> loaded across four workers. That sits roughly <strong>35 MiB above</strong> Nginx ModSecurity PL1’s lean C/C++ footprint (<strong>56.6 MiB</strong>; PL2 <strong>45.0 MiB</strong>), because FastSyntax allocates 1 to 4 MB lazy-DFA caches across its worker pool to guarantee linear-time regex scanning without PikeVM fallbacks. At the same time, FastSyntax v13.3 uses <strong>3.8× less</strong> container RAM than Alderson v3.0.0’s Envoy plus ONNX Runtime stack (<strong>346.0 MiB</strong>: 20.9 MiB Envoy plus 325.1 MiB <code>aldersond</code>) and <strong>4.7× less</strong> than Envoy Proxy-WASM Coraza PL1 (<strong>431.6 MiB</strong>, reflecting Envoy plus four V8 WebAssembly VMs rather than standalone native Go Coraza).
       </p>
       <p>
-        Compare the wait times across all four live profiles below, including our <strong>Neural-Path Prose POST</strong> profile where every single request wakes up FastSyntax v12’s 111.6 KB neural and tree arbiter. <strong>How much waiting time and container RAM does each firewall actually add when your servers are busy?</strong>
+        Switch across all four traffic workloads and toggle between Idle and Under Traffic memory below. <strong>How much latency headroom and container RAM does each architecture need when deployed across dozens of edge proxies?</strong>
       </p>
 
       <div class="figure-card">
-        <div class="figure-label">Figure 6 · Speed &amp; Memory at Human Scale</div>
-        <div class="figure-title">How Long Requests Wait and How Much RAM Each Firewall Consumes</div>
+        <div class="figure-label">Figure 6 · Speed &amp; Memory Under Load</div>
+        <div class="figure-title">Request Wait Time (Suite A, Concurrency 8) &amp; Container RAM (4 Workers)</div>
         <div class="figure-desc">
-          Top: compare typical response delay (solid bar) and slowest 1% spikes (whisker) across four identical-concurrency live traffic profiles (all pinned to <code>--cpus=4</code>, 4 workers, concurrency 8). Bottom: true area-proportional memory squares. The dashed green stamp tucked inside Coraza shows FastSyntax v12’s entire footprint to scale.
+          <strong>Top:</strong> Solid bar = typical wait time (p50); dashed whisker = slowest 1% (p99). Badges mark the measured fastest p50 per profile dynamically. <strong>Bottom:</strong> Square area is strictly proportional to 4-worker container memory (Apple M4, Docker Desktop 29.10.2, standalone Rust proxy vs. Nginx vs. Envoy-hosted engines; Alderson v3.0.0 had Envoy <code>--cpus=4</code> + sidecar <code>--cpus=4</code>).
         </div>
-
         <div class="subpanel-head">
-          <div class="subpanel-title">A. Wait Time &amp; Throughput (Identical Concurrency 8, Pinned 4 CPUs)</div>
-          <div class="subpanel-hint">Shorter bar = faster · solid = typical (p50) · whisker = slowest 1% (p99)</div>
+          <div>
+            <div class="subpanel-title">A. Wait Time &amp; Throughput (Concurrency 8, 400 Requests per Profile)</div>
+            <div class="subpanel-hint">Solid bar = p50 median wait; dashed whisker = p99 tail; green badge marks fastest measured p50</div>
+          </div>
         </div>
         <div class="controls" id="fig6-perf-controls"></div>
         <div class="svg-stage" id="fig6-lat-svg"></div>
@@ -451,55 +534,16 @@
         <div class="subpanel-head">
           <div>
             <div class="subpanel-title">B. Container Memory Footprint (4 Workers, True 2D Area Scale)</div>
-            <div class="subpanel-hint">Top blue strip in Alderson = Envoy proxy (21.6 MiB); purple = ONNX model (404.0 MiB)</div>
+            <div class="subpanel-hint">Top blue strip in Alderson v3.0.0 = Envoy proxy (20.9 MiB); purple = ONNX sidecar (325.1 MiB)</div>
           </div>
           <div class="segmented" id="fig6-ram-toggle"></div>
         </div>
         <div class="svg-stage" id="fig6-ram-svg"></div>
 
         <details class="eng-note">
-          <summary>Latency test parameters and exact p50 / p99 / RPS measurements (identical concurrency 8)</summary>
+          <summary>Exact p50 / p99 / RPS latency profiles and 4-worker RSS across all 6 configurations</summary>
           <p>
-            Measured in identical native arm64 Docker containers strictly pinned with <code>--cpus=4</code> and 4 workers against a local echo origin, using <strong>identical concurrency 8</strong> across every engine (1,600 requests for <code>clean_get</code> and <code>clean_post_1kb</code>, 800 for <code>clean_pregate_triggered</code>, 400 for <code>attack_post</code>; Alderson measured at 320 requests at the same concurrency 8). Exact <code>clean_post_1kb</code> p50 / p99 latency and throughput: <strong>FastSyntax v12</strong> <code>0.26 ms / 2.55 ms</code> (<code>21,341 RPS</code>), <strong>FastSyntax v10</strong> <code>0.27 ms / 2.06 ms</code> (<code>22,761 RPS</code>), <strong>ModSecurity PL1</strong> <code>6.60 ms / 12.68 ms</code> (<code>1,162 RPS</code>), <strong>Coraza PL1</strong> <code>10.48 ms / 27.41 ms</code> (<code>575 RPS</code>), <strong>ModSecurity PL2</strong> <code>14.73 ms / 20.35 ms</code> (<code>760 RPS</code>), <strong>Coraza PL2</strong> <code>18.33 ms / 31.06 ms</code> (<code>425 RPS</code>), <strong>Alderson v1 (4 KB / 64 KB)</strong> <code>61.88 ms / 61.66 ms</code> (<code>112 to 114 RPS</code>). Exact <code>clean_pregate_triggered</code> (full ML path on every request) p50 latency: <strong>FastSyntax v12</strong> <code>1.17 ms</code> (<code>6,540 RPS</code>) vs. <strong>ModSecurity PL1</strong> <code>1.55 ms</code>, <strong>ModSecurity PL2</strong> <code>2.59 ms</code>, <strong>Coraza PL1</strong> <code>3.36 ms</code>, and <strong>Alderson v1</strong> <code>14.31 ms</code>. Exact <code>attack_post</code> p50: FastSyntax v12 <code>0.86 ms</code> (<code>9,158 RPS</code>) vs. ModSecurity PL1 <code>1.09 ms</code> and PL2 <code>2.31 ms</code>. Benign tail latency on blind suites: Suite D <code>p99 = 7.42 ms</code> (vs. ModSec PL1 <code>8.10 ms</code>, Coraza PL1 <code>24.24 ms</code>), Suite E <code>p99 = 11.11 ms</code> (vs. ModSec PL1 <code>10.46 ms</code>, Coraza PL1 <code>36.89 ms</code>). Four-worker idle vs. loaded RAM: FastSyntax v12 <code>30.4 / 56.2 MiB</code>, ModSecurity PL1 <code>40.3 / 49.6 MiB</code>, Coraza PL1 <code>392.2 / 421.1 MiB</code>, Alderson 4 KB <code>328.2 / 425.6 MiB</code>.
-          </p>
-        </details>
-      </div>
-    </section>
-
-    <!-- SECTION 9: DECOY HARDENING & ONE-SHOT HOLDOUT SUITE F (FIGURE 7) -->
-    <section id="decoy-hardening">
-      <h2>Closing the decoy distraction gap with zero extra model bytes</h2>
-      <p>
-        The pinned 5-suite benchmark above exposed one clear weakness in FastSyntax v12’s original scanner. On Suite D, where attackers hid payloads behind 1 KB of ordinary filler text, our single 512-byte peak-syntax spotlight caught <strong>99.0%</strong> of probes. On Cold Blind Suite E, however, recall dropped to <strong>61.0%</strong> on 2 KB intra-field padding. The reason is simple. Whenever a hand-crafted heuristic shrinks a long field down to one single slice, an attacker can fill the front 2 KB with loud, harmless decoy code (fake HTML comments, nested brackets, benign keywords). The spotlight locks onto that noisy decoy, hands it to the neural network, and walks right past a quieter shell command sitting at the tail.
-      </p>
-      <p>
-        Before changing the 111.6 KB model weights, we asked a narrower question: <strong>can we remove that single-spotlight bottleneck strictly at inference time, with zero retraining and zero extra model bytes?</strong> We built a dedicated 1,000-request decoy benchmark (<strong>DecoyBench</strong>: 600 disguised decoy attacks and 400 long noisy benign fields, covering repetitive fake code, non-repetitive fake code, and mid-field payloads) and tested four distinct architectures head-to-head across <strong>15,027 stateless native-Rust requests</strong>: (1) overlapping sliding windows, (2) running the 1D temporal convolutional network (<strong>TCN</strong>) once across the full input in linear time, (3) a learned Top-6 diverse character n-gram filter (+2.0 KB weights), and (4) collapsing repetitive decoy runs before scoring. Note that pure native-Rust baseline replay differs slightly from Figure 5’s live-Docker runs because it evaluates the syntax engine directly without HTTP parser 400 rejections (giving baseline Suite E BalAcc <code>92.59%</code> vs. Docker <code>92.12%</code>, and Suites A–C FPR <code>7.1%</code> vs. Docker <code>6.92%</code>).
-      </p>
-      <p>
-        Two findings reshaped the engine. First, naive global max-pooling across 2,048 tokens actually <em>dropped</em> decoy recall from <strong>77.2%</strong> down to <strong>57.7%</strong>, because thousands of decoy tokens saturated benign-morphology channels trained on 96-token windows. Running the 1D TCN once in linear time and pooling over overlapping <strong>96-token local windows</strong> (plus targeted 32-token sub-windows whenever our lightweight syntax-tree parser, or <strong>AST</strong> lexer, flags a narrow trigger span, alongside active-window Bonferroni damping to stop scanning many windows from inflating false alarms) kept activations strictly inside the training distribution while preserving true causal left context. Second, as noted in Section 8, raising our lazy-DFA cache headroom from 256 KB to 1 to 4 MB eliminated silent matcher fallbacks on long noisy fields.
-      </p>
-      <p>
-        Combining pre-sensor repetition collapse, single-pass local TCN pooling, head-plus-tail coverage under the shared 2,048-token per-request rollover cap, and larger lazy-DFA cache headroom lifted DecoyBench recall from <strong>77.2% to 97.3%</strong> (584/600), raised Suite E 2 KB padding from <strong>61.0% to 85.0%</strong> (lifting native-Rust Suite E Balanced Accuracy from 92.59% to <strong>93.50%</strong>), and sped up 16 KB repetitive stress <strong>51×</strong> (16.16 ms down to <strong>314 µs</strong>) with <strong>zero bytes added</strong> to the 114,254-byte model. Because Suites D and E had guided our audits, we locked the code and generated a brand-new, untouched <strong>One-Shot Cold Blind Holdout Suite F</strong> (1,200 requests: 700 unseen attacks across 40 exploit variants behind 3 KB to 8 KB decoys, plus 500 long-document benign requests across five genres up to 16 KB) to verify generalization cleanly.
-      </p>
-
-      <div class="figure-card">
-        <div class="figure-header-row">
-          <div>
-            <div class="figure-label">Figure 7 · Zero-Retrain Anti-Distraction &amp; One-Shot Holdout F</div>
-            <div class="figure-title">Four Ways to Defeat Decoy Distraction (And One-Shot Generalization)</div>
-          </div>
-          <div class="segmented" id="fig7-view-toggle"></div>
-        </div>
-        <div class="figure-desc">
-          Toggle between the 4-approach head-to-head experiment (left tab, frozen 111.6 KB weights) and the untouched SHA-256-frozen Holdout Suite F results (right tab, 1,200 requests across 3 KB to 16 KB fields). Hover any bar for exact counts and notes.
-        </div>
-        <div class="controls" id="fig7-decoy-controls"></div>
-        <div class="metric-grid" id="fig7-decoy-kpis"></div>
-        <div class="svg-stage" id="fig7-decoy-stage"></div>
-        <details class="eng-note">
-          <summary>Exact Holdout Suite F manifest, post-audit replay numbers, and per-request cap parity</summary>
-          <p>
-            To keep Figure 5’s 4-CPU Docker comparison strictly apples-to-apples across all eight historical containers, Figure 5 preserves the original pinned container run verbatim while Figure 7 reports stateless native-Rust evaluations of the zero-retrain inference upgrade on the exact same frozen <code>114,254 B</code> bundle. On validation replay, <code>D_Pad1K</code> rose from 99.0% to <strong>100.0%</strong> (Suite D BalAcc <code>92.22%</code>, FPR <code>6.20%</code>), <code>E_Pad2K</code> rose from 61.0% to <strong>85.0%</strong> (Suite E BalAcc <code>93.50%</code>, FPR <code>2.88%</code>, <code>E_DocFP 4.2%</code>), and Suites A–C traded a modest +0.8 pp FPR rise (<code>7.1%</code> to <code>7.9%</code>, BalAcc <code>91.13%</code>). On the untouched one-shot <strong>Holdout Suite F</strong> (<code>SHA-256: 3ccf3c16...ef2435</code>, N=1,200), the pre-cap hardened engine caught <strong>650/700 (92.86%)</strong> unseen attacks and posted <strong>5.0%</strong> FPR on both 4 KB Markdown RFCs and 4 KB JSON configs (<code>215/500 = 43.0%</code> overall across all five stress genres, dominated by raw 6 KB shell logs at 80% and unescaped 4 KB HTML-in-JSON at 100%). Adding the shared <code>2,048</code>-token per-request rollover cap across Top-4 leaves kept Holdout F at <strong>649/700 (92.71%)</strong> attack recall and <strong>209/500 (41.80%)</strong> benign FPR, cut Holdout F JSON-config p99 from <code>20.5 ms</code> to <code>16.9 ms</code>, and cut <code>4×4 KB</code> multi-leaf JSON floods from <code>18.3 ms</code> to <strong><code>10.5 ms</code></strong> median (max <code>23.2 ms</code> down to <strong><code>16.9 ms</code></strong>).
+            Measured on <strong>Apple M4</strong>, <strong>Docker Desktop 29.10.2</strong> (<code>linux/arm64</code>, kernel <code>7.0.14-linuxkit</code>, 10 VM vCPUs), concurrency 8 (400 measured requests after 25 warmups per profile, unique client IP per request). <code>clean_get</code> p50 / p99 (RPS): <strong>FastSyntax v13.3</strong> <code>0.29 / 1.49 ms (21,786)</code>, <strong>Alderson v3.0.0</strong> <code>0.58 / 1.16 ms (13,021)</code>, <strong>ModSecurity PL1</strong> <code>1.51 / 2.82 ms (4,961)</code>, <strong>ModSecurity PL2</strong> <code>1.94 / 2.93 ms (4,010)</code>, <strong>Coraza PL1</strong> <code>2.62 / 6.66 ms (2,656)</code>, <strong>Coraza PL2</strong> <code>6.90 / 15.34 ms (1,254)</code>. <code>clean_post_1kb</code> p50 / p99 (RPS): <strong>Alderson v3.0.0</strong> <code>0.73 / 1.25 ms (10,401)</code>, <strong>FastSyntax v13.3</strong> <code>0.76 / 1.41 ms (9,566)</code>, <strong>ModSecurity PL1</strong> <code>2.04 / 3.03 ms (3,732)</code>, <strong>ModSecurity PL2</strong> <code>2.70 / 4.08 ms (2,839)</code>, <strong>Coraza PL1</strong> <code>3.31 / 7.79 ms (2,132)</code>, <strong>Coraza PL2</strong> <code>8.24 / 17.29 ms (1,054)</code>. <code>clean_pregate_triggered</code> p50 / p99 (RPS): <strong>FastSyntax v13.3</strong> <code>0.42 / 1.71 ms (16,229)</code>, <strong>Alderson v3.0.0</strong> <code>0.62 / 1.18 ms (12,240)</code>, <strong>ModSecurity PL1</strong> <code>1.58 / 2.56 ms (4,740)</code>, <strong>Coraza PL1</strong> <code>2.72 / 7.20 ms (2,514)</code>. <code>attack_sqli</code> p50 / p99 (RPS): <strong>FastSyntax v13.3</strong> <code>0.29 / 3.59 ms (16,168)</code>, <strong>Alderson v3.0.0</strong> <code>0.45 / 4.04 ms (12,911)</code>, <strong>ModSecurity PL1</strong> <code>1.11 / 4.43 ms (5,895)</code>, <strong>Coraza PL1</strong> <code>2.69 / 8.85 ms (2,225)</code>. On Blind Holdout G (8 to 14 KB documents), suite p50 / p99 is <code>1.35 / 11.31 ms</code> for Alderson v3.0.0 vs. <code>7.25 / 57.96 ms</code> for FastSyntax v13.3 and <code>4.75 / 47.33 ms</code> for ModSecurity PL1. Idle / Loaded 4-worker RAM: ModSec PL2 <code>35.3 / 45.0 MiB</code>, ModSec PL1 <code>46.9 / 56.6 MiB</code>, FastSyntax v13.3 <code>30.4 / 91.6 MiB</code>, Alderson v3.0.0 <code>225.9 / 346.0 MiB</code> (Envoy <code>20.9 MiB</code> + sidecar <code>325.1 MiB</code>), Coraza PL1 <code>386.9 / 431.6 MiB</code>, Coraza PL2 <code>384.5 / 449.5 MiB</code>.
           </p>
         </details>
       </div>
@@ -509,31 +553,34 @@
     <section id="limitations">
       <h2>Limitations</h2>
       <p>
-        Leading Balanced Accuracy across all five suites (<strong>91.60%</strong> on Suites A–C, <strong>91.91%</strong> on Blind Suite D, and <strong>92.12%</strong> on Cold Blind Suite E) inside a <strong>111.6 KB</strong> pure-Rust bundle that clears JSON POSTs <strong>26× to 58× faster</strong> than classic rulebooks shows how far compact hybrid ML can go. Even so, real production deployment comes with four clear boundaries:
+        Reaching <strong>92.2% Balanced Accuracy</strong> across Combined Suites A–E inside a <strong>121.82 KB</strong> pure-Rust SafeTensors model running in-process shows how far compact full-sequence ML can go. Even so, our seven-suite benchmark surfaced five clear boundaries operators should weigh before deploying:
       </p>
       <p>
-        <strong>1. Real-world base rates and Bayes alert precision.</strong> In our test suites, attacks make up 32% to 70% of requests. On a live commercial site where true attacks may be only <strong>0.1%</strong> of traffic (1 in 1,000 requests), even FastSyntax v12’s best-in-class <strong>3.24%</strong> stateless false-alarm rate on Suite E (<strong>2.84%</strong> strict <code>403</code>) equates to roughly 284 to 324 alerts per 10,000 requests (~2.6% raw precision) before route-specific tuning. By contrast, ModSecurity PL1 generates ~1,928 false blocks per 10,000 requests on the same suite. Operators should start rich-text or analytics endpoints in log-only watch mode (<code>--syntax-watch-route</code>) and raise <code>--block-threshold</code> (for example, to <code>0.75</code> or <code>0.85</code>) where strict low-FP budgets apply.
+        <strong>1. Real-world base rates and Bayes alert precision.</strong> In our test suites, attacks make up 32% to 70% of requests. On a live commercial site where true attacks may be only <strong>0.1%</strong> of traffic (1 in 1,000 requests), even FastSyntax v13.3’s <strong>2.80%</strong> false-alarm rate on Cold Blind Suite E (or Alderson v3.0.0’s <strong>1.1%</strong> on live Chrome) still produces tens to hundreds of alerts per 10,000 requests before route-specific tuning. By contrast, untuned out-of-the-box ModSecurity PL1 generates ~1,928 false blocks per 10,000 requests on Suite E before site-specific CRS exclusions. Operators should onboard noisy routes in log-only watch mode (<code>--syntax-watch-route</code>) and tune thresholds per endpoint rather than blocking blindly on day one.
       </p>
       <p>
-        <strong>2. Remaining zero-retrain walls, path leakage, and noisy document genres.</strong> While v12 slashed live-Chrome false alarms down to <strong>3.9%–4.3%</strong> and unseen technical docs down to <strong>4.0%</strong> on Suite E, and our zero-retrain inference upgrade raised 2 KB intra-field padding from <strong>61.0% to 85.0%</strong> (plus <strong>92.7%</strong> across unseen 3 KB to 8 KB attacks in Holdout Suite F), several boundaries require a retrained next-generation model rather than further inference patches. First, unseen OWASP security guides in Suite A<sup class="ref"><a href="#ref-11">[11]</a></sup> (<strong>24.0%</strong>, 60/250), legacy ECML/PKDD 2007 valid requests in Suite D (<strong>25.8%</strong>), and Holdout F’s raw 6 KB shell-like logs (<strong>80%</strong>) or unescaped 4 KB HTML-in-JSON payloads (<strong>100%</strong>) remain noisy without route-level watch mode (<code>--syntax-watch-route</code>), and anti-distraction pooling nudges Suites A–C stateless FPR slightly from <strong>7.1% to 7.9%</strong>. Second, diagnosing Holdout F’s 16 KB unique-prose slice (<strong>25%</strong> FP, body skipped cleanly in 745 µs) revealed <strong>training-set URL path leakage</strong>: a clean route like <code>/api/v2/articles</code> scored <code>0.795</code> on its own because attacks in training reused <code>/api/v2/...</code> prefixes more often than benign requests. Future training will stratify route prefixes symmetrically across attack and benign splits. Third, on the attack side, ambiguous header/cookie smuggling (<strong>67.0%</strong> in Suite D) stays intentionally routed through ML to protect benign cookies; uncollapsed single fields above 6 KB still leave a middle dead zone between the 4 KB head and 2 KB tail slices; and multi-leaf floods divide the 2,048-token cap across up to four fields (~512 tokens on a fourth long field), favoring head and tail coverage over mid-field depth until end-to-end full-sequence retraining lands.
+        <strong>2. Unseen plain-text access logs, Base64-encoded payloads, and GoTestWAF benign strings.</strong> FastSyntax v13.3 dropped unseen 6 KB HTML email false alarms to <strong>0.0%</strong> (0/100) and 14 KB prose to <strong>0.0%</strong> (0/100) on Blind Holdout G, yet still flagged <strong>32.0%</strong> (32/100) of unseen 8 KB plain-text server access logs (where Alderson v3.0.0 scored <strong>0.0%</strong>). On external GoTestWAF, FastSyntax v13.3 caught <strong>30.2%</strong> (71/235) of <code>Base64Flat</code> payloads (Stage 1 skips speculative Base64 decoding of opaque strings to avoid inspecting harmless JWTs and OAuth tokens, trading away recall where Alderson v3.0.0’s pipeline reaches <strong>81.7%</strong>, 192/235). FastSyntax also posted higher false alarms on GoTestWAF’s <code>false-pos/texts.yml</code> (<strong>14.9%</strong> vs. <strong>8.5%</strong> Alderson v3.0.0 and <strong>6.4%</strong> ModSecurity PL1) and lower recall on BlazeHTTP attacks (<strong>72.3%</strong> vs. <strong>96.0%</strong> Alderson v3.0.0).
       </p>
       <p>
-        <strong>3. Suite E provenance and HTTP 400 vs. 403 accounting.</strong> For full transparency: Suite E’s 1,600 live Chrome captures were drawn from 79 websites inside Open-Appsec’s WCP-2026 live crawl<sup class="ref"><a href="#ref-9">[9]</a></sup> that had zero domain overlap with training or Suite D, paired with independent technical docs, international API calls, and unseen FuzzDB/PayloadsAllTheThings exploits. Additionally, 10 of v12’s 81 benign blocks on Suite E (and 11 of 193 on Suite D) were strict HTTP parser <code>400 Bad Request</code> rejections on malformed capture headers rather than ML <code>403</code> blocks, matching offline <code>403</code> rates within 0.06% to 0.28%.
+        <strong>3. Long-document compute cost and memory overhead.</strong> Scanning up to 8,192 tokens end-to-end avoids a short-window neural truncation cap, yet pushes FastSyntax v13.3’s Blind Holdout G median latency to <strong>7.25 ms</strong> (p99 <strong>57.96 ms</strong> under concurrency 8) compared to Alderson v3.0.0’s <strong>1.35 ms</strong> p50 (p99 <strong>11.31 ms</strong>). Similarly, FastSyntax’s 1 to 4 MB lazy-DFA caches lift 4-worker loaded RAM to <strong>91.6 MiB</strong>, roughly 35 MiB above Nginx ModSecurity PL1’s C/C++ footprint (<strong>56.6 MiB</strong>).
       </p>
       <p>
-        <strong>4. Shared 128 KB body boundary and non-HTTP scope.</strong> FastSyntax v12 inspects up to <strong>131,072 bytes (128 KB)</strong> per request body, matching ModSecurity and Coraza’s default non-file cap. Services accepting multi-megabyte JSON bodies should enforce edge body caps or streaming inspection. Meanwhile, Alderson v1<sup class="ref"><a href="#ref-6">[6]</a></sup> caught fewer HTTP-only attacks here (31.3%–40.7%), yet it serves a broader role across AWS CloudTrail logs, IAM policy telemetry, and host events, and Coraza’s 421.1 MiB RAM reflects Envoy’s four V8 Proxy-WASM runtimes rather than standalone Go Coraza.
+        <strong>4. Benchmark provenance and configuration nuances.</strong> Three transparency notes belong right next to the scoreboard. First, on external GoTestWAF (820 HTTP cases), <strong>55 of 208</strong> raw YAML payloads (<strong>53 of 206</strong> HTTP-only) match case-insensitive strings present in <code>train_v13</code> before encoding or placeholder wrapping, whereas Blind Holdout G and Suites A–E have zero exact overlap. Second, stock <code>coraza-proxy-wasm v0.6.0</code> embeds OWASP CRS <code>4.14.0</code> rather than ModSecurity’s <code>4.32.0</code>, accounting for both the <code>942290</code> GraphQL false positives and the three HTTP <code>413</code> rejections on GoTestWAF’s 128 KB body cases. Third, Alderson v3.0.0 ran in two 4-CPU containers (Envoy plus <code>aldersond</code>, up to 8 vCPUs) whereas single-container engines were pinned to 4 vCPUs.
+      </p>
+      <p>
+        <strong>5. Shared 128 KB body boundary.</strong> FastSyntax v13.3 inspects up to <strong>131,072 bytes (128 KB)</strong> per request body, matching ModSecurity and Coraza’s default non-file cap (and twice our 64 KB Envoy <code>ext_authz</code> cap on Alderson v3.0.0). Services accepting multi-megabyte JSON uploads still require upstream body-size limits or streaming inspection.
       </p>
 
       <h3>When to pick which tool</h3>
       <div class="callout">
         <p>
-          <strong>Choose ModSecurity v3 (OWASP CRS PL1)</strong> if you already operate Nginx in front of a traditional server-rendered site and want a widely audited, drop-in commercial-standard rulebook with decades of community tuning behind it.
+          <strong>Choose ModSecurity v3 (Nginx, 56.6 MiB) or Coraza (Envoy/Go) with OWASP CRS v4</strong> if you want transparent, community-maintained regex rulebooks with deterministic per-rule exclusions and decades of operational tooling.
         </p>
         <p>
-          <strong>Choose Alderson v1</strong> if you specifically need one unified machine-learning classifier spanning cloud audit logs, IAM events, and host telemetry alongside lightweight HTTP monitoring.
+          <strong>Choose Alderson v3.0.0</strong> if you run Envoy with ~350 MiB of sidecar RAM headroom, want fast long-document latency (1.35 ms p50) and ultra-low browser and log false-alarm rates (0.0% on Blind Holdout G, 0.2% to 1.1% on live Chrome), need strong Base64-encoded attack coverage (81.7% on GoTestWAF <code>Base64Flat</code>), or want one classifier covering cloud and host telemetry alongside HTTP.
         </p>
         <p style="margin-bottom:0;">
-          <strong>Choose FastSyntax v12</strong> if you operate modern JSON or GraphQL APIs, edge proxies, or latency-sensitive microservices where regex rulebooks miss disguised bypasses or lock out real browser traffic. Across <strong>14,027 live requests in five suites</strong>, FastSyntax v12’s <strong>111.6-kilobyte pure-Rust decoupled neural and monotonic-tree pipeline</strong> ranks <strong>#1 on Balanced Accuracy on every single suite</strong> (<strong>91.60%</strong> Suites A–C, <strong>91.91%</strong> Suite D, <strong>92.12%</strong> Cold Blind Suite E), cuts real-Chrome false alarms four-to-five-fold versus OWASP CRS PL1, posts <strong>0.0% false alarms</strong> on clean REST/GraphQL APIs, and clears 1 KB JSON POSTs in <strong>0.26 ms</strong>.
+          <strong>Choose FastSyntax v13.3</strong> if you want an embedded, single-file <strong>121.82 KB</strong> pure-Rust SafeTensors engine that runs directly inside the proxy process, achieves <strong>92.2% Balanced Accuracy across Combined Suites A–E</strong>, maintains strong recall against deep padding, prose camouflage, Unicode TR39/BiDi lookalikes, command injection, LFI, and open redirects, keeps technical-document false alarms low (<strong>2.3%</strong> on Suite E), and clears clean GETs at <strong>21,786 req/s</strong> inside <strong>91.6 MiB</strong> of RAM.
         </p>
       </div>
     </section>
@@ -545,28 +592,28 @@
         <li id="ref-1">OWASP Core Rule Set v4 Documentation: Paranoia Levels &amp; Anomaly Scoring. <a href="https://coreruleset.org/docs/" target="_blank" rel="noopener">coreruleset.org/docs</a></li>
         <li id="ref-2">OWASP Core Rule Set: <code>go-ftw</code> Framework for Testing WAFs. <a href="https://github.com/coreruleset/go-ftw" target="_blank" rel="noopener">github.com/coreruleset/go-ftw</a></li>
         <li id="ref-3">Wallarm: <code>GoTestWAF</code> Open-Source WAF Benchmark Tool. <a href="https://github.com/wallarm/gotestwaf" target="_blank" rel="noopener">github.com/wallarm/gotestwaf</a></li>
-        <li id="ref-4">OWASP ModSecurity &amp; Official CRS Nginx Container Image (<code>owasp/modsecurity-crs:nginx</code>). <a href="https://github.com/coreruleset/modsecurity-crs-docker" target="_blank" rel="noopener">github.com/coreruleset/modsecurity-crs-docker</a></li>
-        <li id="ref-5">OWASP Coraza WAF &amp; <code>coraza-proxy-wasm</code> v0.6.0 Envoy Filter. <a href="https://github.com/corazawaf/coraza-proxy-wasm" target="_blank" rel="noopener">github.com/corazawaf/coraza-proxy-wasm</a></li>
-        <li id="ref-6">Divergent Labs: Alderson v1 Rust/ONNX Streaming Telemetry Classifier (Apache-2.0, 4.54M parameters). <a href="https://github.com/divergentlabsxyz/alderson" target="_blank" rel="noopener">github.com/divergentlabsxyz/alderson</a></li>
+        <li id="ref-4">OWASP ModSecurity &amp; Official CRS Nginx Container Image (<code>owasp/modsecurity-crs:nginx</code>, OWASP CRS 4.32.0). <a href="https://github.com/coreruleset/modsecurity-crs-docker" target="_blank" rel="noopener">github.com/coreruleset/modsecurity-crs-docker</a></li>
+        <li id="ref-5">OWASP Coraza WAF &amp; stock <code>coraza-proxy-wasm</code> v0.6.0 Envoy Filter (embedded OWASP CRS 4.14.0). <a href="https://github.com/corazawaf/coraza-proxy-wasm" target="_blank" rel="noopener">github.com/corazawaf/coraza-proxy-wasm</a></li>
+        <li id="ref-6">Divergent Labs: Alderson v3.0.0 Rust/ONNX Streaming Security Sidecar (Apache-2.0, 39.68 MiB loaded bundle). <a href="https://github.com/divergentlabsxyz/alderson" target="_blank" rel="noopener">github.com/divergentlabsxyz/alderson</a></li>
         <li id="ref-7">Akhavani, S. A. et al.: <em>WAFFLED: Exploiting Parsing Discrepancies to Bypass Web Application Firewalls</em> (ACSAC / <code>arXiv:2503.10846</code>, 2025). <a href="https://arxiv.org/abs/2503.10846" target="_blank" rel="noopener">arxiv.org/abs/2503.10846</a></li>
         <li id="ref-8">Demetrio, L. et al.: <em>WAF-A-MoLE: Evading Web Application Firewalls through Adversarial Machine Learning</em> (ACM SAC / OWASP). <a href="https://owasp.org/www-project-waf-a-mole/" target="_blank" rel="noopener">owasp.org/www-project-waf-a-mole</a></li>
         <li id="ref-9">Open-Appsec: <em>WAF Comparison Project 2026 (WCP-2026)</em> Malicious &amp; Legitimate HTTP Corpus. <a href="https://github.com/openappsec/waf-comparison-project" target="_blank" rel="noopener">github.com/openappsec/waf-comparison-project</a></li>
         <li id="ref-10">Fedotkin, A. (PortSwigger Research): <em>Gotta Cache 'em All / RFC 2109 Cookie Parsing Differentials</em> (2024). <a href="https://portswigger.net/research" target="_blank" rel="noopener">portswigger.net/research</a></li>
         <li id="ref-11">OWASP CheatSheetSeries: Markdown security engineering guides used strictly for unseen benign prose evaluation (excluded from training). <a href="https://github.com/OWASP/CheatSheetSeries" target="_blank" rel="noopener">github.com/OWASP/CheatSheetSeries</a></li>
-        <li id="ref-12">Raw 5-Suite (14,027 Requests) Pinned 4-CPU Benchmark Dataset &amp; v12 5-Way Ablation Metadata Bundle: <a href="experiment_results.json">experiment_results.json</a> (Apache-2.0).</li>
+        <li id="ref-12">Verified 7-Suite (16,447 Requests × 6 Engines) Pinned Docker Benchmark Dataset with Exact HTTP Status Accounting: <a href="experiment_results.json">experiment_results.json</a> (Apache-2.0).</li>
         <li id="ref-13">Chaitin Tech: <code>BlazeHTTP</code> Real-World Web Attack &amp; Legitimate Browser Traffic Benchmark Corpus. <a href="https://github.com/chaitin/blazehttp" target="_blank" rel="noopener">github.com/chaitin/blazehttp</a></li>
         <li id="ref-14">Nemesida WAF: <code>waf_bypass</code> Multi-Category WAF Evasion Test Suite (17 attack categories + FP checks). <a href="https://github.com/nemesida-waf/waf_bypass" target="_blank" rel="noopener">github.com/nemesida-waf/waf_bypass</a></li>
       </ol>
     </section>
 
     <footer>
-      <span>Checkbit Research · Apache-2.0</span>
-      <span>Raw dataset: <a href="experiment_results.json">experiment_results.json</a></span>
+      <span>Checkbit Research · Apache-2.0 · <a href="../how-it-works/index.html" data-cross-link="how-it-works">Inside the 122 KB Math</a></span>
+      <span><a href="https://huggingface.co/checkbit/fastsyntax-v13.3" target="_blank" rel="noopener">Hugging Face Weights</a> · <a href="experiment_results.json">experiment_results.json</a></span>
     </footer>
   </main>
 
   <script src="vendor/d3.v7.min.js"></script>
-  <script src="data.global.js?v=19"></script>
-  <script type="module" src="app.js?v=19"></script>
+  <script src="data.global.js?v=25"></script>
+  <script type="module" src="app.js?v=25"></script>
 </body>
 </html>

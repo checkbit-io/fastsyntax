@@ -554,7 +554,8 @@ mark.hl-decoy {
   font-size: 0.76rem;
   line-height: 1.5;
   color: #cbd5e1;
-  word-break: break-all;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 .pc-cutoff {
   display: inline-block;

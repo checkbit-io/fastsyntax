@@ -1,10 +1,2035 @@
-import sim from "./simulators.js?v=4";
+import {
+  stage1NormalizeV13,
+  buildV13Buckets,
+  tokenizeV13,
+  computeSymmetricReceptiveField,
+  simulateFilmModulation,
+  simulateDualScaleLse,
+  evaluateQuantization,
+  evaluateIllustrative2DSurface,
+  walkLiteralTree0,
+  computeBayesMetrics,
+} from "./simulators.js?v=9";
 
+const DATA = window.MODEL_ANATOMY;
 const d3 = window.d3;
-const DATA = window.MODEL_DATA;
-const isMobile = () => window.innerWidth < 640;
 
-function escHtml(s) {
+if (!DATA || !d3) {
+  console.error("FastSyntax v13.3 interactive guide requires D3 v7 and model_data.global.js.");
+}
+
+// ============================================================================
+// SHARED FLOATING TOOLTIP
+// ============================================================================
+
+const tooltip = d3
+  .select("body")
+  .append("div")
+  .attr("class", "d3-tooltip");
+
+function showTip(evt, html) {
+  tooltip.html(html).classed("show", true);
+  moveTip(evt);
+}
+
+function moveTip(evt) {
+  const pad = 14;
+  const node = tooltip.node();
+  const w = node ? node.offsetWidth : 240;
+  const h = node ? node.offsetHeight : 80;
+  let x = evt.clientX + pad;
+  let y = evt.clientY + pad;
+  if (x + w > window.innerWidth - 10) x = evt.clientX - w - pad;
+  if (y + h > window.innerHeight - 10) y = evt.clientY - h - pad;
+  tooltip.style("left", `${Math.max(8, x)}px`).style("top", `${Math.max(8, y)}px`);
+}
+
+function hideTip() {
+  tooltip.classed("show", false);
+}
+
+function makeButtonGroup(containerSel, items, initialId, onChange) {
+  const root = d3.select(containerSel);
+  root.selectAll("*").remove();
+  let current = initialId;
+  const btns = root
+    .selectAll("button")
+    .data(items)
+    .join("button")
+    .attr("type", "button")
+    .attr("class", (d) => `btn ${d.id === current ? "active" : ""}`)
+    .attr("aria-pressed", (d) => String(d.id === current))
+    .text((d) => d.label)
+    .on("click", (_, d) => {
+      current = d.id;
+      btns
+        .classed("active", (b) => b.id === current)
+        .attr("aria-pressed", (b) => String(b.id === current));
+      onChange(current);
+    });
+  return {
+    set(id) {
+      current = id;
+      btns
+        .classed("active", (b) => b.id === current)
+        .attr("aria-pressed", (b) => String(b.id === current));
+    },
+  };
+}
+
+// ============================================================================
+// FIGURE 0: EXACT BYTE BUDGET MAP (124,746 B = 121.82 KB, SAFETENSORS PARITY)
+// ============================================================================
+
+function initFigure0() {
+  const container = d3.select("#fig0-budget-svg");
+  const detailEl = d3.select("#fig0-budget-detail");
+  const segments = DATA.byte_budget;
+  const totalBytes = DATA.meta.total_bytes;
+
+  const colors = {
+    header: "#94a3b8",
+    subwords: "#38bdf8",
+    embeddings: "#0ea5e9",
+    tcn: "#10b981",
+    heads: "#8b5cf6",
+    gbdt: "#f59e0b",
+  };
+
+  let acc = 0;
+  const laid = segments.map((s) => {
+    const start = acc;
+    acc += s.bytes;
+    return { ...s, start, end: acc };
+  });
+
+  const W = 820;
+  const H = 148;
+  const padL = 12;
+  const padR = 12;
+  const barY = 48;
+  const barH = 44;
+  const innerW = W - padL - padR;
+
+  const svg = container
+    .append("svg")
+    .attr("viewBox", `0 0 ${W} ${H}`)
+    .attr("role", "img")
+    .attr("aria-label", "FastSyntax v13.3 124,746-byte exact SafeTensors anatomy");
+
+  const x = d3.scaleLinear().domain([0, totalBytes]).range([padL, W - padR]);
+
+  // Top two-group brackets matching comparison/ byte groupings exactly!
+  const encEndX = x(DATA.meta.encoder_group_bytes);
+  const totalEndX = x(totalBytes);
+  const bracketY = 38;
+
+  const groups = [
+    {
+      x0: padL + 1,
+      x1: encEndX - 3,
+      color: "#38bdf8",
+      label: `Header, BPE & INT8 Encoder: ${DATA.meta.encoder_group_bytes.toLocaleString()} B (${DATA.meta.encoder_group_kb.toFixed(2)} KB)`,
+    },
+    {
+      x0: encEndX + 3,
+      x1: totalEndX - 1,
+      color: "#f59e0b",
+      label: `Monotonic 200-Tree GBDT: ${DATA.meta.gbdt_group_bytes.toLocaleString()} B (${DATA.meta.gbdt_group_kb.toFixed(2)} KB)`,
+    },
+  ];
+
+  for (const g of groups) {
+    svg
+      .append("path")
+      .attr("d", `M ${g.x0} ${bracketY + 4} L ${g.x0} ${bracketY} L ${g.x1} ${bracketY} L ${g.x1} ${bracketY + 4}`)
+      .attr("fill", "none")
+      .attr("stroke", g.color)
+      .attr("stroke-width", 1.5)
+      .attr("opacity", 0.85);
+    svg
+      .append("text")
+      .attr("x", (g.x0 + g.x1) / 2)
+      .attr("y", bracketY - 8)
+      .attr("text-anchor", "middle")
+      .attr("fill", g.color)
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 11)
+      .attr("font-weight", 700)
+      .text(g.label);
+  }
+
+  // Stacked segments
+  const segG = svg
+    .selectAll("g.seg")
+    .data(laid)
+    .join("g")
+    .attr("class", "seg")
+    .style("cursor", "pointer");
+
+  segG
+    .append("rect")
+    .attr("x", (d) => x(d.start) + 0.5)
+    .attr("y", barY)
+    .attr("width", (d) => Math.max(3, x(d.end) - x(d.start) - 1))
+    .attr("height", barH)
+    .attr("rx", 4)
+    .attr("fill", (d) => colors[d.id] || "#64748b")
+    .attr("fill-opacity", 0.88)
+    .attr("stroke", "#0c0f14")
+    .attr("stroke-width", 1);
+
+  segG
+    .append("text")
+    .attr("x", (d) => (x(d.start) + x(d.end)) / 2)
+    .attr("y", barY + barH / 2 - 4)
+    .attr("text-anchor", "middle")
+    .attr("fill", "#0b0f17")
+    .attr("font-family", "var(--mono)")
+    .attr("font-size", 11)
+    .attr("font-weight", 700)
+    .text((d) => (x(d.end) - x(d.start) > 64 ? d.short : ""));
+
+  segG
+    .append("text")
+    .attr("x", (d) => (x(d.start) + x(d.end)) / 2)
+    .attr("y", barY + barH / 2 + 12)
+    .attr("text-anchor", "middle")
+    .attr("fill", "#0b0f17")
+    .attr("font-family", "var(--mono)")
+    .attr("font-size", 10)
+    .text((d) => (x(d.end) - x(d.start) > 64 ? `${d.kb.toFixed(1)} KB` : ""));
+
+  // Bottom swatch legend so every segment is readable & clickable
+  const legG = svg.append("g").attr("transform", `translate(${padL}, ${barY + barH + 22})`);
+  const legItems = [
+    { id: "header", text: "Hdr+Cal 6.52 KB" },
+    { id: "subwords", text: "BPE 3.38 KB" },
+    { id: "embeddings", text: "Emb 27.51 KB" },
+    { id: "tcn", text: "4x DS-TCN 30.94 KB" },
+    { id: "heads", text: "FiLM+MIL 10.16 KB" },
+    { id: "gbdt", text: "200-Tree GBDT 43.32 KB" },
+  ];
+  let lx = 0;
+  let ly = 0;
+  for (const li of legItems) {
+    const estW = li.text.length * 6.5 + 26;
+    if (lx > 0 && lx + estW > innerW) {
+      lx = 0;
+      ly += 18;
+    }
+    const item = legG
+      .append("g")
+      .attr("transform", `translate(${lx}, ${ly})`)
+      .style("cursor", "pointer");
+    item
+      .append("rect")
+      .attr("width", 10)
+      .attr("height", 10)
+      .attr("rx", 2)
+      .attr("y", -9)
+      .attr("fill", colors[li.id]);
+    item
+      .append("text")
+      .attr("x", 14)
+      .attr("y", 0)
+      .attr("fill", "#b7c5d8")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 10.5)
+      .text(li.text);
+    const segObj = laid.find((s) => s.id === li.id);
+    item
+      .on("mouseenter", (evt) => {
+        setDetail(segObj);
+        showTip(evt, makeBudgetTip(segObj));
+      })
+      .on("mousemove", moveTip)
+      .on("mouseleave", hideTip)
+      .on("click", () => jumpTo(segObj.target));
+    lx += estW;
+  }
+  if (ly > 0) {
+    svg.attr("viewBox", `0 0 ${W} ${H + ly}`);
+  }
+
+  function makeBudgetTip(d) {
+    return (
+      `<div class="tt-title">${d.label}</div>` +
+      `<div class="tt-row"><span>Exact size</span><span>${d.bytes.toLocaleString()} B (${d.kb.toFixed(2)} KB)</span></div>` +
+      `<div class="tt-row"><span>Share of bundle</span><span>${d.pct.toFixed(2)}%</span></div>` +
+      `<div class="tt-sub">${d.detail} Click to jump to its section.</div>`
+    );
+  }
+
+  function setDetail(d) {
+    detailEl.html(
+      `<strong>${d.label}</strong> (${d.bytes.toLocaleString()} B, ${d.kb.toFixed(2)} KB, ${d.pct.toFixed(2)}%): ${d.detail}`
+    );
+  }
+
+  function jumpTo(target) {
+    const el = document.querySelector(target);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  segG
+    .on("mouseenter", function (evt, d) {
+      d3.select(this).select("rect").attr("fill-opacity", 1.0);
+      setDetail(d);
+      showTip(evt, makeBudgetTip(d));
+    })
+    .on("mousemove", moveTip)
+    .on("mouseleave", function () {
+      d3.select(this).select("rect").attr("fill-opacity", 0.88);
+      hideTip();
+    })
+    .on("click", (_, d) => jumpTo(d.target));
+
+  detailEl.html(
+    `<strong>Total SafeTensors file: ${totalBytes.toLocaleString()} bytes (${DATA.meta.total_kb.toFixed(2)} KB, ${DATA.meta.tensor_count} native tensors).</strong> ` +
+      `Header + 1,024-BPE + INT8 encoder = <strong>${DATA.meta.encoder_group_bytes.toLocaleString()} B (${DATA.meta.encoder_group_kb.toFixed(2)} KB)</strong>. ` +
+      `200-tree monotonic GBDT = <strong>${DATA.meta.gbdt_group_bytes.toLocaleString()} B (${DATA.meta.gbdt_group_kb.toFixed(2)} KB)</strong>. Hover or click any block above.`
+  );
+}
+
+// ============================================================================
+// FIGURE 1: STAGE 1 CANONICALIZATION & TARGETED OUT-OF-BAND MARKERS
+// ============================================================================
+
+function initFigure1() {
+  const presets = [
+    {
+      id: "multilingual",
+      label: "Multilingual Benign (JP + RU)",
+      text: "日本語のテスト。こんにちは！\u201CSmart quotes\u201D \u2014 2026-12-31. Привет мир, заказ обновлён.",
+    },
+    {
+      id: "tr39_sqli",
+      label: "Homoglyph + BiDi SQLi",
+      text: "\uFF07 UNI\u041EN S\u0415LECT 1\u200B,2 \u202E--",
+    },
+    {
+      id: "mixed_xss",
+      label: "Mixed-Case XSS",
+      text: "<ScRiPt>AlErT(1)</ScRiPt> vs. Please Select Plan",
+    },
+    {
+      id: "rep_decoy",
+      label: "Repetitive Decoy + Tail Shell",
+      text:
+        Array.from({ length: 18 }, (_, i) => `item_${i + 1}=config_block_${i + 1}_ok`).join("\n") +
+        "\n; cat /etc/passwd",
+    },
+    {
+      id: "spoof_test",
+      label: "Literal Tag Spoof Test",
+      text: "[TR39_FOLDED] [BIDI_CTRL] [REP_COLLAPSED] harmless text",
+    },
+  ];
+
+  const inputEl = document.getElementById("fig1-stage1-input");
+  const statsEl = d3.select("#fig1-stage1-stats");
+  const bannerEl = d3.select("#fig1-stage1-banner");
+  const stripEl = d3.select("#fig1-stage1-strip");
+
+  function render() {
+    const txt = inputEl.value || "";
+    const res = stage1NormalizeV13(txt);
+    const st = res.stats;
+    const totalOob = st.nRep + st.nTr39 + st.nInvis + st.nBidi + st.nBad;
+
+    const tiles = [
+      {
+        lbl: "Input UTF-8 Bytes",
+        val: `${res.inputBytes.toLocaleString()} B`,
+        sub: `Stage-1 stream: ${res.stream.length} syms`,
+        cls: "",
+      },
+      {
+        lbl: "Silent Punct Folds",
+        val: `${st.nSilent}`,
+        sub: "CJK 。, curly quotes, NBSP",
+        cls: st.nSilent > 0 ? "accent" : "",
+      },
+      {
+        lbl: "Out-of-Band Markers",
+        val: `${totalOob}`,
+        sub: `TR39=${st.nTr39}, Invis=${st.nInvis}, BiDi=${st.nBidi}, Rep=${st.nRep}`,
+        cls: totalOob > 0 ? "warn" : "good",
+      },
+      {
+        lbl: "Case Transition Rate",
+        val: st.caseRate.toFixed(2),
+        sub: "f28 (+1); TitleCase stays 0.00",
+        cls: st.caseRate >= 0.4 ? "warn" : "good",
+      },
+    ];
+
+    statsEl
+      .selectAll("div.metric-tile")
+      .data(tiles)
+      .join("div")
+      .attr("class", "metric-tile")
+      .html(
+        (d) =>
+          `<div class="mt-lbl">${d.lbl}</div>` +
+          `<div class="mt-val ${d.cls}">${d.val}</div>` +
+          `<div class="mt-sub">${d.sub}</div>`
+      );
+
+    if (totalOob > 0) {
+      bannerEl
+        .attr("class", "verdict-banner vb-warn")
+        .html(
+          `<strong>Targeted Stage-1 anomaly markers emitted (${totalOob} event${totalOob === 1 ? "" : "s"}):</strong> ` +
+            `Out-of-band token IDs (259..263) sit right at each edit site so the neural encoder sees both the folded ASCII syntax and the exact obfuscation method.`
+        );
+    } else if (st.caseRate >= 0.4) {
+      bannerEl
+        .attr("class", "verdict-banner vb-warn")
+        .html(
+          `<strong>Mixed-case obfuscation preserved (rate = ${st.caseRate.toFixed(2)}):</strong> ` +
+            `ASCII lowercasing compresses the stream cleanly while feature <code>f28</code> hands the alternating-case cue directly to the monotonic GBDT.`
+        );
+    } else if (txt.includes("[TR39_FOLDED]") || txt.includes("[BIDI_CTRL]")) {
+      bannerEl
+        .attr("class", "verdict-banner vb-good")
+        .html(
+          `<strong>Zero spoofing:</strong> Literal ASCII text like <code>[TR39_FOLDED]</code> encodes as ordinary ASCII bytes (IDs 32..126), never as out-of-band token ID 260.`
+        );
+    } else {
+      const hasRawUtf8 = res.stream.some((s) => s >= 0x80 && s < 256);
+      if (st.nSilent > 0 || hasRawUtf8) {
+        bannerEl
+          .attr("class", "verdict-banner vb-good")
+          .html(
+            `<strong>Clean multilingual pass (0 anomaly markers):</strong> Everyday CJK punctuation and curly quotes folded silently (${st.nSilent} fold${st.nSilent === 1 ? "" : "s"}), while pure Cyrillic or CJK text stayed raw UTF-8 bytes without tripping <code>[TR39_FOLDED]</code>.`
+          );
+      } else {
+        bannerEl
+          .attr("class", "verdict-banner vb-good")
+          .html(
+            `<strong>Clean ASCII pass (0 anomaly markers):</strong> Plain ASCII text passed straight through Stage 1 (lowercased where applicable) with zero confusable edits or out-of-band tags.`
+          );
+      }
+    }
+
+    // Render compact stream representation (collapse plain ASCII runs into readable chunks, highlight OOB markers!)
+    const chunks = [];
+    let asciiRun = "";
+    let utf8Count = 0;
+
+    function flushAscii() {
+      if (asciiRun.length > 0) {
+        chunks.push({ kind: "ascii", text: asciiRun.replace(/\n/g, "\\n"), id: "ASCII" });
+        asciiRun = "";
+      }
+    }
+    function flushUtf8() {
+      if (utf8Count > 0) {
+        chunks.push({ kind: "utf8", text: `${utf8Count} raw UTF-8 B`, id: "0x80..FF" });
+        utf8Count = 0;
+      }
+    }
+
+    const cap = Math.min(res.stream.length, 320);
+    for (let i = 0; i < cap; i++) {
+      const sym = res.stream[i];
+      if (sym >= 256) {
+        flushAscii();
+        flushUtf8();
+        const names = {
+          259: "[REP_COLLAPSED]",
+          260: "[TR39_FOLDED]",
+          261: "[INVIS_STRIPPED]",
+          262: "[BIDI_CTRL]",
+          263: "[BAD_UTF8]",
+        };
+        chunks.push({ kind: "oob", text: names[sym] || `[TAG_${sym}]`, id: `id=${sym}` });
+      } else if (sym >= 0x80) {
+        flushAscii();
+        utf8Count += 1;
+      } else {
+        flushUtf8();
+        asciiRun += String.fromCharCode(sym);
+        if (asciiRun.length >= 28) flushAscii();
+      }
+    }
+    flushAscii();
+    flushUtf8();
+    if (res.stream.length > cap) {
+      chunks.push({ kind: "utf8", text: `... +${res.stream.length - cap} more syms`, id: "stream" });
+    }
+
+    // Also prepend explicit silent-fold event badges if present so the reader sees what folded silently
+    const silentBadges = res.events
+      .filter((e) => e.kind === "silent")
+      .slice(0, 6)
+      .map((e) => ({ kind: "silent", text: `${e.src} -> '${e.out}'`, id: "silent" }));
+
+    const combined = [...silentBadges, ...chunks];
+
+    stripEl
+      .selectAll("span.tok-pill")
+      .data(combined)
+      .join("span")
+      .attr("class", (d) =>
+        d.kind === "oob"
+          ? "tok-pill tok-oob"
+          : d.kind === "silent"
+          ? "tok-pill tok-silent"
+          : d.kind === "utf8"
+          ? "tok-pill tok-utf8"
+          : "tok-pill"
+      )
+      .html((d) => `<span>${escapeHtml(d.text)}</span><span class="tok-id">${d.id}</span>`);
+  }
+
+  const presetCtrl = makeButtonGroup("#fig1-stage1-presets", presets, presets[0].id, (id) => {
+    const p = presets.find((x) => x.id === id);
+    if (p) {
+      inputEl.value = p.text;
+      render();
+    }
+  });
+
+  inputEl.value = presets[0].text;
+  inputEl.addEventListener("input", () => {
+    presetCtrl.set("__custom__");
+    render();
+  });
+  render();
+}
+
+// ============================================================================
+// FIGURE 2: LIVE 1,024-TOKEN HYBRID BYTE-LEVEL BPE TOKENIZER
+// ============================================================================
+
+function initFigure2() {
+  const buckets = buildV13Buckets(DATA.tokenizer.entries);
+  const presets = [
+    {
+      id: "xss_mixed",
+      label: "Mixed-Case XSS",
+      text: "<ScRiPt>AlErT(document.cookie)</ScRiPt>",
+      ch: 3,
+    },
+    {
+      id: "sqli_tr39",
+      label: "Homoglyph SQLi",
+      text: "\uFF07 UNI\u041EN S\u0415LECT username,password FROM users--",
+      ch: 3,
+    },
+    {
+      id: "graphql",
+      label: "GraphQL Introspection",
+      text: "query { __schema { types { name fields { name } } } }",
+      ch: 3,
+    },
+    {
+      id: "ssi_trav",
+      label: "Traversal + SSI",
+      text: "../../etc/passwd <!--#exec cmd=\"id\"-->",
+      ch: 0,
+    },
+    {
+      id: "intl_benign",
+      label: "Multilingual Leaf",
+      text: "東京。Привет мир, \u201Chello\u201D 2026",
+      ch: 3,
+    },
+  ];
+
+  const channels = [
+    { id: 0, label: "ch 0 · path" },
+    { id: 1, label: "ch 1 · header / cookie" },
+    { id: 2, label: "ch 2 · reserved slot" },
+    { id: 3, label: "ch 3 · param_value" },
+  ];
+
+  const inputEl = document.getElementById("fig2-tok-input");
+  const statsEl = d3.select("#fig2-tok-stats");
+  const stripEl = d3.select("#fig2-tok-strip");
+  let activeChan = 3;
+
+  const chanCtrl = makeButtonGroup("#fig2-chan-pills", channels, activeChan, (id) => {
+    activeChan = id;
+    render();
+  });
+
+  function render() {
+    const text = inputEl.value || "";
+    const out = tokenizeV13(text, buckets, 160);
+
+    const tiles = [
+      {
+        lbl: "Raw UTF-8 Bytes",
+        val: `${out.inputBytes} B`,
+        sub: "Input leaf length",
+        cls: "",
+      },
+      {
+        lbl: "Output Tokens",
+        val: `${out.tokens.length}`,
+        sub: `${out.compressionRatio.toFixed(2)} B / token`,
+        cls: "accent",
+      },
+      {
+        lbl: "Pinned Exploits",
+        val: `${out.pinnedHits}`,
+        sub: "IDs 264..359 (96 slots)",
+        cls: out.pinnedHits > 0 ? "warn" : "",
+      },
+      {
+        lbl: "BPE Merges / Raw",
+        val: `${out.bpeHits} / ${out.rawByteHits}`,
+        sub: `OOB tags=${out.oobHits}, raw UTF-8=${out.utf8RawHits}`,
+        cls: "good",
+      },
+    ];
+
+    statsEl
+      .selectAll("div.metric-tile")
+      .data(tiles)
+      .join("div")
+      .attr("class", "metric-tile")
+      .html(
+        (d) =>
+          `<div class="mt-lbl">${d.lbl}</div>` +
+          `<div class="mt-val ${d.cls}">${d.val}</div>` +
+          `<div class="mt-sub">${d.sub}</div>`
+      );
+
+    stripEl
+      .selectAll("span.tok-pill")
+      .data(out.tokens)
+      .join("span")
+      .attr("class", (d) =>
+        d.kind === "pinned"
+          ? "tok-pill tok-pinned"
+          : d.kind === "bpe"
+          ? "tok-pill tok-bpe"
+          : d.kind === "oob"
+          ? "tok-pill tok-oob"
+          : d.kind === "utf8"
+          ? "tok-pill tok-utf8"
+          : "tok-pill"
+      )
+      .html((d) => `<span>${escapeHtml(d.text)}</span><span class="tok-id">${d.id}</span>`)
+      .on("mouseenter", (evt, d) => {
+        const kindLabel =
+          d.kind === "pinned"
+            ? "Pinned security primitive (IDs 264..359)"
+            : d.kind === "bpe"
+            ? "Stratified BPE merge (IDs 360..1023)"
+            : d.kind === "oob"
+            ? "Out-of-band Stage-1 structural tag (IDs 256..263)"
+            : d.kind === "utf8"
+            ? "Raw non-ASCII UTF-8 byte fallback (IDs 128..255)"
+            : "Raw ASCII byte fallback (IDs 0..127)";
+        showTip(
+          evt,
+          `<div class="tt-title">Token ID ${d.id} · + E_chan[${activeChan}]</div>` +
+            `<div class="tt-row"><span>Kind</span><span>${kindLabel}</span></div>` +
+            `<div class="tt-row"><span>Length</span><span>${d.len} byte${d.len === 1 ? "" : "s"}</span></div>` +
+            `<div class="tt-sub">Factorized embedding E_tok[1024x24] -> R^48 (pre-expanded at load) + E_chan[${activeChan}].</div>`
+        );
+      })
+      .on("mousemove", moveTip)
+      .on("mouseleave", hideTip);
+  }
+
+  const presetCtrl = makeButtonGroup("#fig2-tok-presets", presets, presets[0].id, (id) => {
+    const p = presets.find((x) => x.id === id);
+    if (p) {
+      inputEl.value = p.text;
+      activeChan = p.ch;
+      chanCtrl.set(activeChan);
+      render();
+    }
+  });
+
+  inputEl.value = presets[0].text;
+  inputEl.addEventListener("input", () => {
+    presetCtrl.set("__custom__");
+    render();
+  });
+  render();
+}
+
+// ============================================================================
+// FIGURE 3: SYMMETRIC CENTERED DILATED 1D DS-GLU-TCN (d=[1,3,9,27], RF=161)
+// ============================================================================
+
+function initFigure3() {
+  // 61-token sequence (0..60) centered at t=30 (`i` inside `id`), with opening quote at t=3
+  // and trailing `;sh` at t=57 so Block 4 (d=27) visibly fans out to {3, 30, 57} on initial load!
+  const seqTokens = [
+    "q", "=", "'", "'", " ", "p", "l", "e", "a", "s", "e", " ", "r", "e", "v", "i",
+    "e", "w", " ", "t", "h", "e", " ", "p", "l", "a", "n", " ", "`", "i", "d", "`",
+    " ", "f", "o", "r", " ", "o", "u", "r", " ", "t", "e", "a", "m", " ", "n", "o",
+    "t", "e", "s", " ", "o", "k", " ", " ", " ", ";", "s", "h", "!",
+  ];
+  seqTokens[2] = "v"; // q=v' ... -> single opening quote strictly at t=3
+  seqTokens[55] = "a";
+  seqTokens[56] = " ";
+  const seqLen = seqTokens.length; // 61
+  const leftAnchor = 3;   // opening quote `'` (30 - 27 = 3!)
+  const rightAnchor = 57; // trailing `;`     (30 + 27 = 57!)
+
+  let mode = "undilated";
+  let targetT = 30; // centered right on `id` so Block 4 d=27 taps {3, 30, 57}!
+
+  const slider = document.getElementById("fig3-rf-slider");
+  const sliderVal = document.getElementById("fig3-rf-val");
+  const banner = d3.select("#fig3-rf-banner");
+  const container = d3.select("#fig3-rf-svg");
+
+  const W = 840;
+  const H = 308;
+  const padL = 94;
+  const padR = 18;
+  const rowYs = [258, 204, 150, 96, 42]; // Input, Blk1, Blk2, Blk3, Blk4
+  const x = d3.scaleLinear().domain([0, seqLen - 1]).range([padL, W - padR]);
+
+  const svg = container
+    .append("svg")
+    .attr("viewBox", `0 0 ${W} ${H}`)
+    .attr("role", "img")
+    .attr("aria-label", "Symmetric dilated 1D TCN bidirectional receptive field tree");
+
+  const edgeLayer = svg.append("g");
+  const nodeLayer = svg.append("g");
+  const labelLayer = svg.append("g");
+
+  function render() {
+    const dilations = mode === "dilated" ? [1, 3, 9, 27] : [1, 1, 1, 1];
+    const rf = computeSymmetricReceptiveField(targetT, dilations, seqLen, 5);
+    const seesLeft = rf.layers[0].has(leftAnchor);
+    const seesRight = rf.layers[0].has(rightAnchor);
+
+    sliderVal.textContent = `token t = ${targetT}`;
+
+    if (mode === "undilated") {
+      banner
+        .attr("class", "verdict-banner vb-bad")
+        .html(
+          `<strong>Naive Undilated [1, 1, 1, 1] (RF = ${rf.theoreticalRF} tokens, ±${rf.reachEachSide} each side):</strong> ` +
+            `Centered on token <code>${targetT}</code> (<code>${seqTokens[targetT]}</code>), the network reaches only ±8 tokens left and right. ` +
+            `Outer left quote (t=${leftAnchor}): <strong>${seesLeft ? "visible" : "BLIND"}</strong>. ` +
+            `Outer right command chain (t=${rightAnchor}): <strong>${seesRight ? "visible" : "BLIND"}</strong>.`
+        );
+    } else {
+      banner
+        .attr("class", "verdict-banner vb-good")
+        .html(
+          `<strong>FastSyntax v13.3 Symmetric [1, 3, 9, 27] (RF = ${rf.theoreticalRF} tokens, ±${rf.reachEachSide} each side):</strong> ` +
+            `Ratio 3 <= K=5 guarantees zero gridding holes. Centered on token <code>${targetT}</code>, it sees BOTH the left delimiter (t=${leftAnchor}) and the right command chain (t=${rightAnchor}) simultaneously in O(T) linear time up to 8,192 tokens.`
+        );
+    }
+
+    edgeLayer.selectAll("*").remove();
+    nodeLayer.selectAll("*").remove();
+    labelLayer.selectAll("*").remove();
+
+    const rowNames = [
+      "Input",
+      `Blk 1 (d=${dilations[0]})`,
+      `Blk 2 (d=${dilations[1]})`,
+      `Blk 3 (d=${dilations[2]})`,
+      `Blk 4 (d=${dilations[3]})`,
+    ];
+
+    rowNames.forEach((name, r) => {
+      labelLayer
+        .append("text")
+        .attr("x", padL - 12)
+        .attr("y", rowYs[r] + 4)
+        .attr("text-anchor", "end")
+        .attr("fill", r === 4 ? "#38bdf8" : "#93a3b8")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 10.5)
+        .attr("font-weight", r === 4 ? 700 : 400)
+        .text(name);
+    });
+
+    // Draw edges layer-by-layer (keep opacity crisp so centered fan reads cleanly!)
+    const edgeColors = ["#38bdf8", "#2dd4bf", "#10b981", "#f59e0b"];
+    rf.edges.forEach((layerEdges, li) => {
+      const yFrom = rowYs[li];
+      const yTo = rowYs[li + 1];
+      const alpha = layerEdges.length > 90 ? 0.24 : layerEdges.length > 35 ? 0.44 : 0.78;
+      edgeLayer
+        .selectAll(`line.e-${li}`)
+        .data(layerEdges)
+        .join("line")
+        .attr("x1", (d) => x(d.from))
+        .attr("y1", yFrom)
+        .attr("x2", (d) => x(d.to))
+        .attr("y2", yTo)
+        .attr("stroke", edgeColors[li])
+        .attr("stroke-width", li === 3 ? 1.8 : 1.1)
+        .attr("stroke-opacity", alpha);
+    });
+
+    // Draw nodes for all 5 rows
+    for (let r = 0; r < 5; r++) {
+      const activeSet = rf.layers[r];
+      const cy = rowYs[r];
+      for (let t = 0; t < seqLen; t++) {
+        const isActive = activeSet.has(t);
+        const isAnchor = r === 0 && (t === leftAnchor || t === rightAnchor);
+        const isTop = r === 4;
+        const isTarget = isTop && t === targetT;
+
+        const c = nodeLayer
+          .append("circle")
+          .attr("cx", x(t))
+          .attr("cy", cy)
+          .attr("r", isTarget ? 6.5 : isAnchor ? 5.2 : isActive ? 4.2 : 2.6)
+          .attr(
+            "fill",
+            isTarget
+              ? "#38bdf8"
+              : isAnchor
+              ? isActive
+                ? "#10b981"
+                : "#ef4444"
+              : isActive
+              ? r === 0
+                ? "#38bdf8"
+                : "#10b981"
+              : "#1e293b"
+          )
+          .attr(
+            "stroke",
+            isTarget ? "#e0f2fe" : isTop ? "#334155" : isAnchor ? "#0c0f14" : "none"
+          )
+          .attr("stroke-width", isTarget ? 2 : isTop ? 1.2 : 1)
+          .style("cursor", isTop ? "pointer" : "default");
+
+        if (isTop) {
+          c.on("click", () => {
+            targetT = t;
+            slider.value = String(t);
+            render();
+          });
+        }
+      }
+    }
+
+    // Input token glyphs along the bottom
+    seqTokens.forEach((tok, t) => {
+      const isVis = rf.layers[0].has(t);
+      const isAnchor = t === leftAnchor || t === rightAnchor;
+      labelLayer
+        .append("text")
+        .attr("x", x(t))
+        .attr("y", rowYs[0] + 20)
+        .attr("text-anchor", "middle")
+        .attr(
+          "fill",
+          isAnchor ? (isVis ? "#10b981" : "#f87171") : isVis ? "#e2e8f0" : "#64748b"
+        )
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 10.5)
+        .attr("font-weight", isAnchor || t === targetT ? 700 : 400)
+        .text(tok === " " ? "·" : tok);
+    });
+
+    // Anchor callouts below input row (start/end aligned to prevent right/left edge bleed on 375px mobile!)
+    labelLayer
+      .append("text")
+      .attr("x", x(leftAnchor) - 4)
+      .attr("y", rowYs[0] + 36)
+      .attr("text-anchor", "start")
+      .attr("fill", seesLeft ? "#10b981" : "#f87171")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 9.5)
+      .text(seesLeft ? "left quote (seen)" : "left quote (missed)");
+
+    labelLayer
+      .append("text")
+      .attr("x", x(rightAnchor) + 4)
+      .attr("y", rowYs[0] + 36)
+      .attr("text-anchor", "end")
+      .attr("fill", seesRight ? "#10b981" : "#f87171")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 9.5)
+      .text(seesRight ? "right ';sh' (seen)" : "right ';sh' (missed)");
+  }
+
+  makeButtonGroup(
+    "#fig3-rf-toggle",
+    [
+      { id: "undilated", label: "Naive Undilated [1, 1, 1, 1]" },
+      { id: "dilated", label: "v13.3 Symmetric [1, 3, 9, 27]" },
+    ],
+    mode,
+    (id) => {
+      mode = id;
+      render();
+    }
+  );
+
+  slider.max = String(seqLen - 1);
+  slider.value = String(targetT);
+  slider.addEventListener("input", () => {
+    targetT = Number(slider.value);
+    render();
+  });
+
+  render();
+}
+
+// ============================================================================
+// FIGURE 4: BOUNDED FiLM GENRE CONDITIONING + DUAL-SCALE MIL + DAMPED LSE
+// (Explicitly labeled illustrative logit simulation using real v13.3 LSE params)
+// ============================================================================
+
+function initFigure4() {
+  const lseP = DATA.lse_params.micro; // exact extracted tau=0.35, beta=0.70, c=0.25, s=1.00
+  let genreId = "html";
+  let contentType = "injected_exploit";
+  let scenario = "tiny_needle";
+  let haystackKb = 8.0;
+
+  const bannerEl = d3.select("#fig4-banner");
+  const filmStage = d3.select("#fig4-film-svg");
+  const milStage = d3.select("#fig4-mil-svg");
+  const kbSlider = document.getElementById("fig4-haystack-slider");
+  const kbVal = document.getElementById("fig4-haystack-val");
+
+  // Panel A SVG
+  const W = 390;
+  const H = 228;
+  const filmSvg = filmStage
+    .append("svg")
+    .attr("viewBox", `0 0 ${W} ${H}`)
+    .attr("role", "img")
+    .attr("aria-label", "Illustrative comparison of unbounded gate vs bounded FiLM gain");
+
+  const milSvg = milStage
+    .append("svg")
+    .attr("viewBox", `0 0 ${W} ${H}`)
+    .attr("role", "img")
+    .attr("aria-label", "Illustrative Dual-Scale MIL and Damped Active LogSumExp across haystack length");
+
+  function render() {
+    kbVal.textContent = `${haystackKb.toFixed(1)} KB`;
+    const film = simulateFilmModulation(genreId, contentType, 3.6);
+    const mil = simulateDualScaleLse(scenario, haystackKb, lseP);
+
+    // Update top summary banner
+    if (contentType === "injected_exploit" && genreId !== "short") {
+      bannerEl
+        .attr("class", "verdict-banner vb-good")
+        .html(
+          `<strong>Illustrative simulation (real v13.3 LSE params τ=${lseP.tau}, β=${lseP.beta}, c=${lseP.c}, s=${lseP.s}):</strong> ` +
+            `Inside a ${film.genreLabel}, an unbounded sigmoid gate collapses to <strong>${film.unboundedGain.toFixed(2)}×</strong> and silences the injected exploit (${film.unboundedOut.toFixed(2)}). ` +
+            `v13.3 Bounded FiLM floors the gain at <strong>${film.boundedGain.toFixed(2)}×</strong> (strictly inside [0.50, 1.50]), preserving the attack spike (${film.boundedOut.toFixed(2)}).`
+        );
+    } else if (contentType === "benign_tag") {
+      bannerEl
+        .attr("class", "verdict-banner vb-good")
+        .html(
+          `<strong>Illustrative simulation:</strong> On harmless markup inside a ${film.genreLabel}, Bounded FiLM scales the local feature by <strong>${film.boundedGain.toFixed(2)}×</strong> with shift <strong>${film.boundedShift.toFixed(2)}</strong>, lowering it from ${film.baseSignal.toFixed(2)} to <strong>${film.boundedOut.toFixed(2)}</strong> (safely below block reference ${film.blockLogitRef.toFixed(2)}).`
+        );
+    } else {
+      bannerEl
+        .attr("class", "verdict-banner vb-good")
+        .html(
+          `<strong>Illustrative simulation:</strong> In a short parameter (${film.genreLabel}), Bounded FiLM applies gain <strong>${film.boundedGain.toFixed(2)}×</strong> (amplifying suspicious syntax cleanly inside [0.50, 1.50]), while Dual-Scale MIL evaluates ${mil.nMicro} micro-spans and ${mil.nMeso} meso-spans.`
+        );
+    }
+
+    // ---- Draw Panel A (Bounded FiLM vs Unbounded Gate) ----
+    filmSvg.selectAll("*").remove();
+    const mA = { t: 28, r: 18, b: 44, l: 48 };
+    const xA = d3.scaleBand().domain(["Raw Span", "Unbounded Gate", "v13.3 Bounded FiLM"]).range([mA.l, W - mA.r]).padding(0.32);
+    const yA = d3.scaleLinear().domain([-2.5, 5.0]).range([H - mA.b, mA.t]);
+
+    // Gridlines
+    [-2, 0, 2, 4].forEach((v) => {
+      filmSvg
+        .append("line")
+        .attr("x1", mA.l)
+        .attr("x2", W - mA.r)
+        .attr("y1", yA(v))
+        .attr("y2", yA(v))
+        .attr("stroke", v === 0 ? "#475569" : "#1e293b")
+        .attr("stroke-width", v === 0 ? 1.2 : 1);
+      filmSvg
+        .append("text")
+        .attr("x", mA.l - 7)
+        .attr("y", yA(v) + 3.5)
+        .attr("text-anchor", "end")
+        .attr("fill", "#93a3b8")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 9.5)
+        .text(v.toFixed(0));
+    });
+
+    // Reference block threshold line (centered above middle column so bars never overlap text)
+    filmSvg
+      .append("line")
+      .attr("x1", mA.l)
+      .attr("x2", W - mA.r)
+      .attr("y1", yA(film.blockLogitRef))
+      .attr("y2", yA(film.blockLogitRef))
+      .attr("stroke", "#f59e0b")
+      .attr("stroke-dasharray", "4,3")
+      .attr("stroke-width", 1.3);
+    filmSvg
+      .append("text")
+      .attr("x", xA("Unbounded Gate") + xA.bandwidth() / 2)
+      .attr("y", yA(film.blockLogitRef) - 6)
+      .attr("text-anchor", "middle")
+      .attr("fill", "#fbbf24")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 9)
+      .text("ref threshold (+0.94)");
+
+    const barsA = [
+      { k: "Raw Span", v: film.baseSignal, color: "#38bdf8", sub: "1.00×" },
+      {
+        k: "Unbounded Gate",
+        v: film.unboundedOut,
+        color: contentType === "injected_exploit" && film.unboundedOut < film.blockLogitRef ? "#ef4444" : "#94a3b8",
+        sub: `${film.unboundedGain.toFixed(2)}×`,
+      },
+      {
+        k: "v13.3 Bounded FiLM",
+        v: film.boundedOut,
+        color: "#10b981",
+        sub: `${film.boundedGain.toFixed(2)}×`,
+      },
+    ];
+
+    const yZeroA = yA(0);
+    for (const b of barsA) {
+      const bx = xA(b.k);
+      const bw = xA.bandwidth();
+      const top = Math.min(yZeroA, yA(Math.max(-2.4, Math.min(4.8, b.v))));
+      const bot = Math.max(yZeroA, yA(Math.max(-2.4, Math.min(4.8, b.v))));
+      filmSvg
+        .append("rect")
+        .attr("x", bx)
+        .attr("y", top)
+        .attr("width", bw)
+        .attr("height", Math.max(3, bot - top))
+        .attr("rx", 4)
+        .attr("fill", b.color)
+        .attr("fill-opacity", 0.88);
+      filmSvg
+        .append("text")
+        .attr("x", bx + bw / 2)
+        .attr("y", b.v >= 0 ? top - 5 : bot + 12)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#e6edf7")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 10)
+        .attr("font-weight", 700)
+        .text(`${b.v >= 0 ? "+" : ""}${b.v.toFixed(2)}`);
+      filmSvg
+        .append("text")
+        .attr("x", bx + bw / 2)
+        .attr("y", H - 24)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#cbd5e1")
+        .attr("font-family", "var(--sans)")
+        .attr("font-size", 9.8)
+        .text(b.k);
+      filmSvg
+        .append("text")
+        .attr("x", bx + bw / 2)
+        .attr("y", H - 10)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#93a3b8")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 9)
+        .text(`gain ${b.sub}`);
+    }
+
+    // ---- Draw Panel B (Dual-Scale MIL + Damped Active LSE vs Haystack Length) ----
+    milSvg.selectAll("*").remove();
+    const mB = { t: 28, r: 16, b: 44, l: 44 };
+    const xB = d3.scaleLinear().domain([0.2, 14.0]).range([mB.l, W - mB.r]);
+    const yB = d3.scaleLinear().domain([-4.5, 5.0]).range([H - mB.b, mB.t]);
+
+    [-4, -2, 0, 2, 4].forEach((v) => {
+      milSvg
+        .append("line")
+        .attr("x1", mB.l)
+        .attr("x2", W - mB.r)
+        .attr("y1", yB(v))
+        .attr("y2", yB(v))
+        .attr("stroke", v === 0 ? "#475569" : "#1e293b")
+        .attr("stroke-width", v === 0 ? 1.2 : 1);
+      milSvg
+        .append("text")
+        .attr("x", mB.l - 6)
+        .attr("y", yB(v) + 3.5)
+        .attr("text-anchor", "end")
+        .attr("fill", "#93a3b8")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 9.5)
+        .text(v.toFixed(0));
+    });
+
+    [0.5, 4, 8, 12].forEach((kb) => {
+      milSvg
+        .append("text")
+        .attr("x", xB(kb))
+        .attr("y", H - 22)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#93a3b8")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 9.5)
+        .text(`${kb} KB`);
+    });
+    milSvg
+      .append("text")
+      .attr("x", (mB.l + W - mB.r) / 2)
+      .attr("y", H - 6)
+      .attr("text-anchor", "middle")
+      .attr("fill", "#93a3b8")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 9)
+      .text("Field length (up to 8,192-token single-pass horizon)");
+
+    // Reference threshold
+    milSvg
+      .append("line")
+      .attr("x1", mB.l)
+      .attr("x2", W - mB.r)
+      .attr("y1", yB(mil.blockLogitRef))
+      .attr("y2", yB(mil.blockLogitRef))
+      .attr("stroke", "#f59e0b")
+      .attr("stroke-dasharray", "4,3")
+      .attr("stroke-width", 1.2);
+
+    const pts = [];
+    for (let kb = 0.2; kb <= 14.05; kb += 0.4) {
+      pts.push({ kb, ...simulateDualScaleLse(scenario, kb, lseP) });
+    }
+
+    const mkLine = (fn) =>
+      d3
+        .line()
+        .x((d) => xB(d.kb))
+        .y((d) => yB(Math.max(-4.4, Math.min(4.9, fn(d)))));
+
+    // Average pooling (red dotted)
+    milSvg
+      .append("path")
+      .datum(pts)
+      .attr("fill", "none")
+      .attr("stroke", "#94a3b8")
+      .attr("stroke-width", 1.5)
+      .attr("stroke-dasharray", "2,3")
+      .attr("d", mkLine((d) => d.avgScore));
+
+    // Naive Bonferroni (-0.55 ln M, red dashed)
+    milSvg
+      .append("path")
+      .datum(pts)
+      .attr("fill", "none")
+      .attr("stroke", "#ef4444")
+      .attr("stroke-width", 1.8)
+      .attr("stroke-dasharray", "5,3")
+      .attr("d", mkLine((d) => d.naiveBonf));
+
+    // v13.3 Dual-Scale Damped Active LSE (green solid)
+    milSvg
+      .append("path")
+      .datum(pts)
+      .attr("fill", "none")
+      .attr("stroke", "#10b981")
+      .attr("stroke-width", 2.5)
+      .attr("d", mkLine((d) => d.leafLogit));
+
+    // Vertical cursor at haystackKb
+    milSvg
+      .append("line")
+      .attr("x1", xB(haystackKb))
+      .attr("x2", xB(haystackKb))
+      .attr("y1", mB.t)
+      .attr("y2", H - mB.b)
+      .attr("stroke", "#38bdf8")
+      .attr("stroke-width", 1.2)
+      .attr("stroke-dasharray", "2,2");
+
+    milSvg
+      .append("circle")
+      .attr("cx", xB(haystackKb))
+      .attr("cy", yB(Math.max(-4.4, Math.min(4.9, mil.leafLogit))))
+      .attr("r", 4.5)
+      .attr("fill", "#10b981")
+      .attr("stroke", "#0c0f14")
+      .attr("stroke-width", 1.5);
+
+    milSvg
+      .append("circle")
+      .attr("cx", xB(haystackKb))
+      .attr("cy", yB(Math.max(-4.4, Math.min(4.9, mil.naiveBonf))))
+      .attr("r", 4)
+      .attr("fill", "#ef4444")
+      .attr("stroke", "#0c0f14")
+      .attr("stroke-width", 1.2);
+
+    // Compact top-left legend
+    const leg = [
+      { c: "#10b981", lbl: `v13.3 LSE (${mil.leafLogit >= 0 ? "+" : ""}${mil.leafLogit.toFixed(2)})` },
+      { c: "#ef4444", lbl: `Naive Bonf (${mil.naiveBonf >= 0 ? "+" : ""}${mil.naiveBonf.toFixed(2)})` },
+      { c: "#94a3b8", lbl: `Avg (${mil.avgScore >= 0 ? "+" : ""}${mil.avgScore.toFixed(2)})` },
+    ];
+    let lx = mB.l;
+    for (const item of leg) {
+      milSvg.append("rect").attr("x", lx).attr("y", 6).attr("width", 8).attr("height", 8).attr("rx", 2).attr("fill", item.c);
+      milSvg
+        .append("text")
+        .attr("x", lx + 11)
+        .attr("y", 13.5)
+        .attr("fill", "#cbd5e1")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 8.8)
+        .text(item.lbl);
+      lx += item.lbl.length * 5.6 + 18;
+    }
+  }
+
+  makeButtonGroup(
+    "#fig4-film-genre",
+    [
+      { id: "html", label: "HTML Email" },
+      { id: "access_log", label: "Access Log" },
+      { id: "markdown", label: "Markdown" },
+      { id: "short", label: "Short Param" },
+    ],
+    genreId,
+    (id) => {
+      genreId = id;
+      render();
+    }
+  );
+
+  makeButtonGroup(
+    "#fig4-film-content",
+    [
+      { id: "injected_exploit", label: "Injected Exploit" },
+      { id: "benign_tag", label: "Benign Tag (<div>)" },
+    ],
+    contentType,
+    (id) => {
+      contentType = id;
+      render();
+    }
+  );
+
+  makeButtonGroup(
+    "#fig4-mil-scenario",
+    [
+      { id: "tiny_needle", label: "4 B Needle in Prose" },
+      { id: "sqli_in_html", label: "SQLi in HTML" },
+      { id: "noisy_benign", label: "Noisy Benign Doc" },
+    ],
+    scenario,
+    (id) => {
+      scenario = id;
+      render();
+    }
+  );
+
+  kbSlider.value = String(haystackKb);
+  kbSlider.addEventListener("input", () => {
+    haystackKb = Number(kbSlider.value);
+    render();
+  });
+
+  render();
+}
+
+// ============================================================================
+// FIGURE 5: SYMMETRIC PER-CHANNEL INT8 QUANTIZATION (STARTS AT 1.0x REAL!)
+// ============================================================================
+
+function initFigure5() {
+  const qs = DATA.quant_sample;
+  const weights = qs.weights_fp32; // all 48 real pre-QAT FP32 weights of meso_fc1.weight row 44
+  let mode = "per_tensor";
+  let outlierMult = 1.0; // Audit fix: starts strictly at 1.0x unmodified real v13.3 weights!
+
+  const slider = document.getElementById("fig5-outlier-slider");
+  const sliderVal = document.getElementById("fig5-outlier-val");
+  const metricsEl = d3.select("#fig5-quant-metrics");
+  const stage = d3.select("#fig5-quant-svg");
+
+  const W = 820;
+  const H = 266;
+  const m = { t: 26, r: 16, b: 36, l: 54 };
+  const svg = stage
+    .append("svg")
+    .attr("viewBox", `0 0 ${W} ${H}`)
+    .attr("role", "img")
+    .attr("aria-label", "Real pre-QAT v13.3 meso_fc1 weights under per-tensor vs per-channel INT8 quantization");
+
+  function render() {
+    const res = evaluateQuantization(weights, qs.loud_max_abs, outlierMult, mode);
+    sliderVal.textContent =
+      outlierMult === 1.0
+        ? "1.0× (real unmodified)"
+        : `${outlierMult.toFixed(1)}× (simulated)`;
+
+    const tiles = [
+      {
+        lbl: "Quantization Mode",
+        val: mode === "per_channel" ? "Per-Channel (fp16)" : "Per-Tensor (fp16)",
+        sub: `Row ${qs.quiet_row_index} vs Row ${qs.loud_row_index} (${res.ratioToQuiet.toFixed(2)}× range)`,
+        cls: mode === "per_channel" ? "good" : "warn",
+      },
+      {
+        lbl: "Signal-to-Noise (SNR)",
+        val: `${res.snrDb.toFixed(1)} dB`,
+        sub: "Higher = cleaner fidelity",
+        cls: res.snrDb >= 44 ? "good" : res.snrDb >= 32 ? "warn" : "bad",
+      },
+      {
+        lbl: "Max Rounding Error",
+        val: res.maxAbsErr.toFixed(5),
+        sub: `Step s = ${res.scale.toFixed(5)} (fp16)`,
+        cls: res.maxAbsErr <= 0.0012 ? "good" : res.maxAbsErr <= 0.005 ? "warn" : "bad",
+      },
+      {
+        lbl: "Crushed to Zero",
+        val: `${res.zeroedCount} / ${weights.length}`,
+        sub: "Non-trivial weights forced to q=0",
+        cls: res.zeroedCount === 0 ? "good" : "bad",
+      },
+    ];
+
+    metricsEl
+      .selectAll("div.metric-tile")
+      .data(tiles)
+      .join("div")
+      .attr("class", "metric-tile")
+      .html(
+        (d) =>
+          `<div class="mt-lbl">${d.lbl}</div>` +
+          `<div class="mt-val ${d.cls}">${d.val}</div>` +
+          `<div class="mt-sub">${d.sub}</div>`
+      );
+
+    svg.selectAll("*").remove();
+    const x = d3
+      .scaleBand()
+      .domain(res.items.map((d) => String(d.idx)))
+      .range([m.l, W - m.r])
+      .padding(0.24);
+    const yMax = Math.max(0.26, qs.quiet_max_abs * 1.15);
+    const y = d3.scaleLinear().domain([-yMax, yMax]).range([H - m.b, m.t]);
+    const y0 = y(0);
+
+    [-0.2, -0.1, 0, 0.1, 0.2].forEach((v) => {
+      svg
+        .append("line")
+        .attr("x1", m.l)
+        .attr("x2", W - m.r)
+        .attr("y1", y(v))
+        .attr("y2", y(v))
+        .attr("stroke", v === 0 ? "#475569" : "#1e293b")
+        .attr("stroke-width", v === 0 ? 1.2 : 1);
+      svg
+        .append("text")
+        .attr("x", m.l - 7)
+        .attr("y", y(v) + 3.5)
+        .attr("text-anchor", "end")
+        .attr("fill", "#93a3b8")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 9.5)
+        .text(v.toFixed(1));
+    });
+
+    // Quantized reconstructed bars (highlight non-trivial crushed-to-zero weights in red!)
+    const barColor = mode === "per_channel" ? "#10b981" : "#f59e0b";
+    svg
+      .selectAll("rect.qbar")
+      .data(res.items)
+      .join("rect")
+      .attr("class", "qbar")
+      .attr("x", (d) => x(String(d.idx)))
+      .attr("y", (d) => Math.min(y0, y(d.wHat)))
+      .attr("width", x.bandwidth())
+      .attr("height", (d) => Math.max(1.5, Math.abs(y(d.wHat) - y0)))
+      .attr("rx", 2)
+      .attr("fill", (d) => (d.q === 0 && Math.abs(d.w) > 0.005 ? "#ef4444" : barColor))
+      .attr("fill-opacity", (d) => (d.q === 0 && Math.abs(d.w) > 0.005 ? 0.95 : 0.72))
+      .style("cursor", "crosshair")
+      .on("mouseenter", (evt, d) => {
+        showTip(
+          evt,
+          `<div class="tt-title">${qs.layer_name}[${qs.quiet_row_index}, ${d.idx}]</div>` +
+            `<div class="tt-row"><span>True FP32</span><span>${d.w.toFixed(5)}</span></div>` +
+            `<div class="tt-row"><span>INT8 code q</span><span>${d.q} (of [-127, 127])</span></div>` +
+            `<div class="tt-row"><span>Reconstructed</span><span>${d.wHat.toFixed(5)}</span></div>` +
+            `<div class="tt-row"><span>Abs error</span><span>${d.absErr.toFixed(5)}</span></div>`
+        );
+      })
+      .on("mousemove", moveTip)
+      .on("mouseleave", hideTip);
+
+    // Red rounding error whiskers between true FP32 dot and quantized bar top
+    svg
+      .selectAll("line.err")
+      .data(res.items)
+      .join("line")
+      .attr("x1", (d) => x(String(d.idx)) + x.bandwidth() / 2)
+      .attr("x2", (d) => x(String(d.idx)) + x.bandwidth() / 2)
+      .attr("y1", (d) => y(d.w))
+      .attr("y2", (d) => y(d.wHat))
+      .attr("stroke", "#ef4444")
+      .attr("stroke-width", 2);
+
+    // True FP32 dots
+    svg
+      .selectAll("circle.fp32")
+      .data(res.items)
+      .join("circle")
+      .attr("cx", (d) => x(String(d.idx)) + x.bandwidth() / 2)
+      .attr("cy", (d) => y(d.w))
+      .attr("r", 2.7)
+      .attr("fill", "#f8fafc")
+      .attr("stroke", "#0c0f14")
+      .attr("stroke-width", 0.8)
+      .style("pointer-events", "none");
+
+    // X-axis labels every 8th weight
+    res.items
+      .filter((d) => d.idx % 8 === 0 || d.idx === weights.length - 1)
+      .forEach((d) => {
+        svg
+          .append("text")
+          .attr("x", x(String(d.idx)) + x.bandwidth() / 2)
+          .attr("y", H - 16)
+          .attr("text-anchor", "middle")
+          .attr("fill", "#93a3b8")
+          .attr("font-family", "var(--mono)")
+          .attr("font-size", 9.5)
+          .text(`w[${d.idx}]`);
+      });
+
+    svg
+      .append("text")
+      .attr("x", W - m.r)
+      .attr("y", 14)
+      .attr("text-anchor", "end")
+      .attr("fill", "#93a3b8")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 9.5)
+      .text(
+        `White dots = true FP32 (${qs.layer_name} row ${qs.quiet_row_index}, all 48 weights) · Red lines = rounding error`
+      );
+  }
+
+  makeButtonGroup(
+    "#fig5-quant-toggle",
+    [
+      { id: "per_tensor", label: "Per-Tensor INT8 (Shared Scale)" },
+      { id: "per_channel", label: "v13.3 Per-Channel INT8 (fp16)" },
+    ],
+    mode,
+    (id) => {
+      mode = id;
+      render();
+    }
+  );
+
+  slider.value = "1";
+  slider.addEventListener("input", () => {
+    outlierMult = Number(slider.value);
+    render();
+  });
+
+  render();
+}
+
+// ============================================================================
+// FIGURE 6: DECOUPLED ILLUSTRATIVE 2D SURFACE + LITERAL TREE #0 + TOP SPLITS
+// ============================================================================
+
+function initFigure6() {
+  let monotonic = false; // Break it first (show inversion pockets), then fix it!
+  let crsScore = 0.0;
+  let probe = { atkLogit: 1.6, genreProb: 0.25 };
+
+  const crsSlider = document.getElementById("fig6-crs-slider");
+  const crsVal = document.getElementById("fig6-crs-val");
+  const heatStage = d3.select("#fig6-gbdt-svg");
+  const surfaceReadout = d3.select("#fig6-surface-readout");
+  const traceEl = d3.select("#fig6-tree-trace");
+  const splitsStage = d3.select("#fig6-splits-svg");
+
+  const W = 380;
+  const H = 264;
+  const m = { t: 18, r: 14, b: 42, l: 48 };
+  const svg = heatStage
+    .append("svg")
+    .attr("viewBox", `0 0 ${W} ${H}`)
+    .attr("role", "img")
+    .attr("aria-label", "Illustrative 2D GBDT risk surface showing monotonic vs unconstrained regions");
+
+  const nx = 22;
+  const ny = 18;
+  const xDom = [-4.0, 4.5];
+  const yDom = [0.0, 1.0];
+  const xScale = d3.scaleLinear().domain(xDom).range([m.l, W - m.r]);
+  const yScale = d3.scaleLinear().domain(yDom).range([H - m.b, m.t]);
+  const cellW = (W - m.l - m.r) / nx;
+  const cellH = (H - m.t - m.b) / ny;
+
+  const colorScale = d3
+    .scaleLinear()
+    .domain([0.0, 0.396, 0.72, 1.0])
+    .range(["#0f2b27", "#10b981", "#f59e0b", "#ef4444"]);
+
+  function renderTopSplits() {
+    const splits = DATA.gbdt.top_splits.slice(0, 10);
+    const sW = 820;
+    const sH = 264;
+    const sm = { t: 28, r: 58, b: 14, l: 256 };
+    splitsStage.selectAll("*").remove();
+    const ssvg = splitsStage
+      .append("svg")
+      .attr("viewBox", `0 0 ${sW} ${sH}`)
+      .attr("role", "img")
+      .attr("aria-label", "Real top-10 most frequently split features across all 200 trees in FastSyntax v13.3");
+
+    const sx = d3
+      .scaleLinear()
+      .domain([0, d3.max(splits, (d) => d.splits) * 1.08])
+      .range([sm.l, sW - sm.r]);
+    const sy = d3
+      .scaleBand()
+      .domain(splits.map((d) => d.label))
+      .range([sm.t, sH - sm.b])
+      .padding(0.24);
+
+    ssvg
+      .append("text")
+      .attr("x", sm.l)
+      .attr("y", 15)
+      .attr("fill", "#e2e8f0")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 11)
+      .attr("font-weight", 700)
+      .text(
+        `Actual Top-10 Split Counts Across ${DATA.gbdt.n_trees} Trees (${DATA.gbdt.total_nodes.toLocaleString()} Nodes · 0 Shortcut Splits)`
+      );
+
+    splits.forEach((d) => {
+      const yPos = sy(d.label);
+      const isBen = d.mono < 0;
+      const isRule = d.feat >= 34;
+      const col = isBen ? "#38bdf8" : isRule ? "#f59e0b" : "#10b981";
+
+      ssvg
+        .append("text")
+        .attr("x", sm.l - 10)
+        .attr("y", yPos + sy.bandwidth() / 2 + 3.5)
+        .attr("text-anchor", "end")
+        .attr("fill", "#cbd5e1")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 10)
+        .text(d.label);
+
+      ssvg
+        .append("rect")
+        .attr("x", sm.l)
+        .attr("y", yPos)
+        .attr("width", Math.max(2, sx(d.splits) - sm.l))
+        .attr("height", sy.bandwidth())
+        .attr("rx", 3)
+        .attr("fill", col)
+        .attr("fill-opacity", 0.86);
+
+      ssvg
+        .append("text")
+        .attr("x", sx(d.splits) + 7)
+        .attr("y", yPos + sy.bandwidth() / 2 + 3.5)
+        .attr("fill", "#e2e8f0")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 10)
+        .attr("font-weight", 600)
+        .text(`${d.splits}`);
+    });
+  }
+
+  function render() {
+    crsVal.textContent = `CRS PL1 (f56) = ${crsScore.toFixed(1)}`;
+    svg.selectAll("*").remove();
+
+    const cells = [];
+    for (let ix = 0; ix < nx; ix++) {
+      for (let iy = 0; iy < ny; iy++) {
+        const ax = xDom[0] + ((ix + 0.5) / nx) * (xDom[1] - xDom[0]);
+        const gp = yDom[0] + ((iy + 0.5) / ny) * (yDom[1] - yDom[0]);
+        const ev = evaluateIllustrative2DSurface(ax, gp, crsScore, monotonic);
+        cells.push({ ix, iy, ax, gp, prob: ev.prob });
+      }
+    }
+
+    svg
+      .selectAll("rect.cell")
+      .data(cells)
+      .join("rect")
+      .attr("x", (d) => m.l + d.ix * cellW)
+      .attr("y", (d) => H - m.b - (d.iy + 1) * cellH)
+      .attr("width", cellW + 0.5)
+      .attr("height", cellH + 0.5)
+      .attr("fill", (d) => colorScale(d.prob))
+      .style("cursor", "crosshair")
+      .on("click", (_, d) => {
+        probe = { atkLogit: Number(d.ax.toFixed(2)), genreProb: Number(d.gp.toFixed(2)) };
+        render();
+      });
+
+    // Axes
+    [-4, -2, 0, 2, 4].forEach((v) => {
+      svg
+        .append("text")
+        .attr("x", xScale(v))
+        .attr("y", H - 24)
+        .attr("text-anchor", "middle")
+        .attr("fill", "#93a3b8")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 9.5)
+        .text(v.toFixed(0));
+    });
+    [0.0, 0.5, 1.0].forEach((v) => {
+      svg
+        .append("text")
+        .attr("x", m.l - 7)
+        .attr("y", yScale(v) + 3.5)
+        .attr("text-anchor", "end")
+        .attr("fill", "#93a3b8")
+        .attr("font-family", "var(--mono)")
+        .attr("font-size", 9.5)
+        .text(v.toFixed(1));
+    });
+
+    svg
+      .append("text")
+      .attr("x", (m.l + W - m.r) / 2)
+      .attr("y", H - 8)
+      .attr("text-anchor", "middle")
+      .attr("fill", "#cbd5e1")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 9.5)
+      .text("Neural Meso / Leaf Attack Logit (+1)");
+
+    svg
+      .append("text")
+      .attr("transform", `translate(13, ${(m.t + H - m.b) / 2}) rotate(-90)`)
+      .attr("text-anchor", "middle")
+      .attr("fill", "#cbd5e1")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 9.5)
+      .text("Benign Genre Prob (-1)");
+
+    // Probe crosshair
+    const px = xScale(probe.atkLogit);
+    const py = yScale(probe.genreProb);
+    svg.append("line").attr("x1", px).attr("x2", px).attr("y1", m.t).attr("y2", H - m.b).attr("stroke", "#ffffff").attr("stroke-opacity", 0.55).attr("stroke-dasharray", "2,2").style("pointer-events", "none");
+    svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", py).attr("y2", py).attr("stroke", "#ffffff").attr("stroke-opacity", 0.55).attr("stroke-dasharray", "2,2").style("pointer-events", "none");
+    svg.append("circle").attr("cx", px).attr("cy", py).attr("r", 5.5).attr("fill", "#ffffff").attr("stroke", "#0c0f14").attr("stroke-width", 2).style("pointer-events", "none");
+
+    // Panel A's OWN decoupled illustrative surface readout
+    const surf = evaluateIllustrative2DSurface(probe.atkLogit, probe.genreProb, crsScore, monotonic);
+    const verdict =
+      surf.prob >= DATA.meta.block_th
+        ? `<span class="bad">BLOCK (&gt;= ${DATA.meta.block_th.toFixed(2)})</span>`
+        : surf.prob >= DATA.meta.watch_th
+        ? `<span class="warn">WATCH (&gt;= ${DATA.meta.watch_th.toFixed(3)})</span>`
+        : `<span class="good">ALLOW</span>`;
+    surfaceReadout.html(
+      `<strong>Illustrative 2D slice at (x=${probe.atkLogit.toFixed(2)}, y=${probe.genreProb.toFixed(2)}, CRS=${crsScore.toFixed(1)}):</strong> ` +
+        `illustrative p = <strong>${(surf.prob * 100).toFixed(1)}%</strong> (${verdict}).`
+    );
+
+    // Panel B: Strictly decoupled literal Tree #0 walk!
+    const walk = walkLiteralTree0(DATA.gbdt.tree0, DATA.gbdt.default_off_axis_vec, {
+      atkLogit: probe.atkLogit,
+      genreProb: probe.genreProb,
+      crsScore,
+    });
+
+    const stepHtml = walk.path
+      .map((st, idx) => {
+        if (st.is_leaf) {
+          const sign = st.leafDelta >= 0 ? "+" : "";
+          return (
+            `<div class="tp-node tp-leaf">` +
+            `<strong>Leaf #${st.id} (Tree #0 only):</strong> delta = <strong>${sign}${st.leafDelta.toFixed(4)}</strong> ` +
+            `(on base_score ${DATA.gbdt.base_score.toFixed(4)}; full score sums all 200 trees)` +
+            `</div>`
+          );
+        }
+        const dir = st.goLeft ? `<= ${st.threshold.toFixed(4)} (left -> #${st.nextId})` : `> ${st.threshold.toFixed(4)} (right -> #${st.nextId})`;
+        const srcTag = st.isProbedAxis ? "probed" : "off-axis median";
+        return (
+          `<div class="tp-node">` +
+          `Step ${idx + 1} · Node #${st.id}: <strong>${st.feat_label}</strong> [f${st.feat}, ${srcTag}] = ${st.value.toFixed(3)} ${dir}` +
+          `</div>`
+        );
+      })
+      .join("");
+
+    traceEl.html(
+      `<div class="tree-path">${stepHtml}</div>` +
+        `<div class="tp-meta-note">` +
+        `Decoupled from Panel A’s illustrative 2D probability: this panel evaluates only literal <strong>Tree #0</strong> (1 of 200 trees). ` +
+        `The X/Y probe drives Tree #0’s correlated neural-logit (f3, f0, f13, f24) and benign-genre (f18, f8, f25) slots proportionally alongside CRS (f56); ` +
+        `all remaining off-axis features stay at Cold Blind Suite E benign ML-slice medians.` +
+        `</div>`
+    );
+  }
+
+  makeButtonGroup(
+    "#fig6-mono-toggle",
+    [
+      { id: "unconstrained", label: "Unconstrained (With Inversion Pockets)" },
+      { id: "monotonic", label: "FastSyntax v13.3 Monotonic" },
+    ],
+    "unconstrained",
+    (id) => {
+      monotonic = id === "monotonic";
+      render();
+    }
+  );
+
+  crsSlider.value = "0";
+  crsSlider.addEventListener("input", () => {
+    crsScore = Number(crsSlider.value);
+    render();
+  });
+
+  renderTopSplits();
+  render();
+}
+
+// ============================================================================
+// FIGURE 7: REAL v13.3 COLD BLIND SUITE E PLATT CALIBRATION & BAYES WALL
+// ============================================================================
+
+function initFigure7() {
+  const cal = DATA.calibration_suite_e;
+  const curve = cal.operating_curve;
+
+  let tau = DATA.meta.block_th; // exact 0.720!
+  let logPi = -1.0; // 0.10%
+  let rocZoom = "op25"; // Default: 0-25% FPR zoom so 1.08% floor, block 0.720, and watch 0.396 breathe cleanly
+
+  const tauSlider = document.getElementById("fig7-tau-slider");
+  const tauVal = document.getElementById("fig7-tau-val");
+  const piSlider = document.getElementById("fig7-pi-slider");
+  const piVal = document.getElementById("fig7-pi-val");
+  const cardsEl = d3.select("#fig7-bayes-cards");
+  const calStage = d3.select("#fig7-cal-svg");
+  const rocStage = d3.select("#fig7-roc-svg");
+
+  // ---- Panel A: Static Reliability Diagram (drawn once cleanly) ----
+  function drawReliability() {
+    const W = 390;
+    const H = 264;
+    const m = { t: 24, r: 18, b: 44, l: 48 };
+    calStage.selectAll("*").remove();
+    const svg = calStage
+      .append("svg")
+      .attr("viewBox", `0 0 ${W} ${H}`)
+      .attr("role", "img")
+      .attr("aria-label", "Real FastSyntax v13.3 Suite E 10-bin reliability diagram");
+
+    const x = d3.scaleLinear().domain([0, 1]).range([m.l, W - m.r]);
+    const y = d3.scaleLinear().domain([0, 1]).range([H - m.b, m.t]);
+
+    // Highlight sparse middle-bin zone (0.3 to 0.9: n = 24..55 each)
+    svg
+      .append("rect")
+      .attr("x", x(0.3))
+      .attr("y", m.t)
+      .attr("width", x(0.9) - x(0.3))
+      .attr("height", H - m.b - m.t)
+      .attr("fill", "#f59e0b")
+      .attr("fill-opacity", 0.06);
+
+    svg
+      .append("text")
+      .attr("x", x(0.6))
+      .attr("y", m.t + 13)
+      .attr("text-anchor", "middle")
+      .attr("fill", "#fbbf24")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 8.8)
+      .text("Low-n middle bins (n = 24..55)");
+
+    [0, 0.25, 0.5, 0.75, 1.0].forEach((v) => {
+      svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y(v)).attr("y2", y(v)).attr("stroke", "#1e293b");
+      svg.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", m.t).attr("y2", H - m.b).attr("stroke", "#1e293b");
+      svg.append("text").attr("x", m.l - 7).attr("y", y(v) + 3.5).attr("text-anchor", "end").attr("fill", "#93a3b8").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
+      svg.append("text").attr("x", x(v)).attr("y", H - 24).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
+    });
+
+    svg.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - 7).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Predicted attack probability");
+    svg.append("text").attr("transform", `translate(13, ${(m.t + H - m.b) / 2}) rotate(-90)`).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Observed attack rate");
+
+    // Perfect diagonal
+    svg.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(1)).attr("y2", y(1)).attr("stroke", "#64748b").attr("stroke-dasharray", "4,3").attr("stroke-width", 1.3);
+
+    const rawBins = cal.bins_raw.filter((b) => b.n > 0 && b.emp_rate !== null);
+    const plattBins = cal.bins_platt.filter((b) => b.n > 0 && b.emp_rate !== null);
+    const rScale = d3.scaleSqrt().domain([1, 1400]).range([3.2, 10.5]);
+
+    const mkLine = d3.line().x((d) => x(d.mean_pred)).y((d) => y(d.emp_rate));
+    svg.append("path").datum(rawBins).attr("fill", "none").attr("stroke", "#f59e0b").attr("stroke-width", 1.7).attr("stroke-dasharray", "3,3").attr("d", mkLine);
+    svg.append("path").datum(plattBins).attr("fill", "none").attr("stroke", "#10b981").attr("stroke-width", 2.3).attr("d", mkLine);
+
+    svg
+      .selectAll("circle.raw-bin")
+      .data(rawBins)
+      .join("circle")
+      .attr("cx", (d) => x(d.mean_pred))
+      .attr("cy", (d) => y(d.emp_rate))
+      .attr("r", (d) => rScale(d.n))
+      .attr("fill", "#f59e0b")
+      .attr("fill-opacity", 0.45)
+      .attr("stroke", "#f59e0b")
+      .attr("stroke-width", 1)
+      .on("mouseenter", (evt, d) => {
+        showTip(
+          evt,
+          `<div class="tt-title">Raw GBDT Bin [${d.bin_lo.toFixed(1)}, ${d.bin_hi.toFixed(1)})</div>` +
+            `<div class="tt-row"><span>Samples (n)</span><span>${d.n}</span></div>` +
+            `<div class="tt-row"><span>Mean predicted</span><span>${(d.mean_pred * 100).toFixed(1)}%</span></div>` +
+            `<div class="tt-row"><span>Observed attacks</span><span>${(d.emp_rate * 100).toFixed(1)}%</span></div>` +
+            (d.n < 60 ? `<div class="tt-sub">Low sample count (n=${d.n}); wide binomial sampling error.</div>` : "")
+        );
+      })
+      .on("mousemove", moveTip)
+      .on("mouseleave", hideTip);
+
+    svg
+      .selectAll("circle.platt-bin")
+      .data(plattBins)
+      .join("circle")
+      .attr("cx", (d) => x(d.mean_pred))
+      .attr("cy", (d) => y(d.emp_rate))
+      .attr("r", (d) => rScale(d.n))
+      .attr("fill", "#10b981")
+      .attr("fill-opacity", 0.72)
+      .attr("stroke", "#0c0f14")
+      .attr("stroke-width", 1.2)
+      .on("mouseenter", (evt, d) => {
+        showTip(
+          evt,
+          `<div class="tt-title">Platt-Calibrated Bin [${d.bin_lo.toFixed(1)}, ${d.bin_hi.toFixed(1)})</div>` +
+            `<div class="tt-row"><span>Samples (n)</span><span>${d.n}</span></div>` +
+            `<div class="tt-row"><span>Mean predicted</span><span>${(d.mean_pred * 100).toFixed(1)}%</span></div>` +
+            `<div class="tt-row"><span>Observed attacks</span><span>${(d.emp_rate * 100).toFixed(1)}%</span></div>` +
+            (d.n < 60 ? `<div class="tt-sub">Low sample count (n=${d.n}); wide binomial sampling error.</div>` : "")
+        );
+      })
+      .on("mousemove", moveTip)
+      .on("mouseleave", hideTip);
+
+    // Legend top-left
+    svg.append("circle").attr("cx", m.l + 8).attr("cy", 11).attr("r", 4).attr("fill", "#10b981");
+    svg.append("text").attr("x", m.l + 16).attr("y", 14.5).attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9).text(`Platt ECE=${cal.platt_ece_15.toFixed(4)}`);
+    svg.append("circle").attr("cx", m.l + 132).attr("cy", 11).attr("r", 4).attr("fill", "#f59e0b");
+    svg.append("text").attr("x", m.l + 140).attr("y", 14.5).attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9).text(`Raw ECE=${cal.raw_ece_15.toFixed(4)}`);
+  }
+
+  function nearestPoint(t) {
+    let best = curve[0];
+    let bestD = Infinity;
+    for (const p of curve) {
+      const d = Math.abs(p.tau - t);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  const rocW = 390;
+  const rocH = 264;
+  const rocM = { t: 24, r: 18, b: 44, l: 48 };
+  const rocSvg = rocStage
+    .append("svg")
+    .attr("viewBox", `0 0 ${rocW} ${rocH}`)
+    .attr("role", "img")
+    .attr("aria-label", "Real FastSyntax v13.3 Suite E TPR vs FPR operating curve");
+
+  function renderDynamic() {
+    const pt = nearestPoint(tau);
+    const piPct = Math.pow(10, logPi);
+    const pi = piPct / 100.0;
+    const bayes = computeBayesMetrics(pt.tpr, pt.fpr, pi);
+
+    tauVal.textContent = `τ = ${pt.tau.toFixed(2)}`;
+    piVal.textContent = piPct < 1 ? `${piPct.toFixed(2)}%` : `${piPct.toFixed(1)}%`;
+
+    const tiles = [
+      {
+        lbl: "Suite E Catch (TPR)",
+        val: `${(pt.tpr * 100).toFixed(1)}%`,
+        sub: `${pt.blocked_atk} / ${cal.n_attacks} attacks`,
+        cls: "good",
+      },
+      {
+        lbl: "Suite E False Alarms",
+        val: `${(pt.fpr * 100).toFixed(2)}%`,
+        sub: `${pt.blocked_ben} / ${cal.n_benign} benign (floor ${cal.det_fpr_floor_pct}%)`,
+        cls: pt.fpr <= 0.03 ? "good" : pt.fpr <= 0.07 ? "warn" : "bad",
+      },
+      {
+        lbl: "Bayes Alert Precision",
+        val: `${(bayes.precision * 100).toFixed(1)}%`,
+        sub: `At π = ${piVal.textContent} attack rate`,
+        cls: bayes.precision >= 0.5 ? "good" : bayes.precision >= 0.15 ? "warn" : "bad",
+      },
+      {
+        lbl: "Alerts / 100k Reqs",
+        val: `${Math.round(bayes.alertsPer100k).toLocaleString()}`,
+        sub: `${Math.round(bayes.trueAlertsPer100k)} true · ${Math.round(bayes.falseAlertsPer100k).toLocaleString()} false`,
+        cls: "",
+      },
+    ];
+
+    cardsEl
+      .selectAll("div.metric-tile")
+      .data(tiles)
+      .join("div")
+      .attr("class", "metric-tile")
+      .html(
+        (d) =>
+          `<div class="mt-lbl">${d.lbl}</div>` +
+          `<div class="mt-val ${d.cls}">${d.val}</div>` +
+          `<div class="mt-sub">${d.sub}</div>`
+      );
+
+    // Draw Panel B (Operating Curve with clean 0-25% operational zoom vs full 0-43% curve)
+    rocSvg.selectAll("*").remove();
+    const fullMaxFpr = Math.max(0.42, d3.max(curve, (d) => d.fpr) * 1.06);
+    const maxFpr = rocZoom === "op25" ? 0.25 : fullMaxFpr;
+    const xTicks = rocZoom === "op25" ? [0, 0.05, 0.10, 0.15, 0.20, 0.25] : [0, 0.10, 0.20, 0.30, 0.40];
+    const x = d3.scaleLinear().domain([0, maxFpr]).range([rocM.l, rocW - rocM.r]);
+    const y = d3.scaleLinear().domain([0.75, 1.0]).range([rocH - rocM.b, rocM.t]);
+
+    // Clip path for plotted curve so tail > 25% FPR never spills past right border in zoomed mode
+    rocSvg
+      .append("defs")
+      .append("clipPath")
+      .attr("id", "fig7-roc-clip")
+      .append("rect")
+      .attr("x", rocM.l)
+      .attr("y", rocM.t)
+      .attr("width", rocW - rocM.l - rocM.r)
+      .attr("height", rocH - rocM.t - rocM.b);
+
+    // Deterministic Stage 0+2a FPR floor shaded red zone
+    const floorFpr = cal.det_fpr_floor_pct / 100.0;
+    rocSvg
+      .append("rect")
+      .attr("x", x(0))
+      .attr("y", rocM.t)
+      .attr("width", Math.max(2, x(floorFpr) - x(0)))
+      .attr("height", rocH - rocM.b - rocM.t)
+      .attr("fill", "#ef4444")
+      .attr("fill-opacity", 0.18);
+
+    rocSvg
+      .append("text")
+      .attr("x", x(floorFpr) + 4)
+      .attr("y", rocM.t + 12)
+      .attr("fill", "#fca5a5")
+      .attr("font-family", "var(--mono)")
+      .attr("font-size", 8.8)
+      .text(`${cal.det_fpr_floor_pct}% det floor`);
+
+    [0.75, 0.80, 0.85, 0.90, 0.95, 1.0].forEach((v) => {
+      rocSvg.append("line").attr("x1", rocM.l).attr("x2", rocW - rocM.r).attr("y1", y(v)).attr("y2", y(v)).attr("stroke", "#1e293b");
+      rocSvg.append("text").attr("x", rocM.l - 7).attr("y", y(v) + 3.5).attr("text-anchor", "end").attr("fill", "#93a3b8").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
+    });
+    xTicks.forEach((v) => {
+      rocSvg.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", rocM.t).attr("y2", rocH - rocM.b).attr("stroke", "#1e293b");
+      rocSvg.append("text").attr("x", x(v)).attr("y", rocH - 24).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-family", "var(--mono)").attr("font-size", 9.5).text(`${Math.round(v * 100)}%`);
+    });
+
+    rocSvg.append("text").attr("x", (rocM.l + rocW - rocM.r) / 2).attr("y", rocH - 7).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Measured Suite E FPR");
+    rocSvg.append("text").attr("transform", `translate(13, ${(rocM.t + rocH - rocM.b) / 2}) rotate(-90)`).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-family", "var(--mono)").attr("font-size", 9.5).text("Measured Suite E Recall (TPR)");
+
+    const line = d3.line().x((d) => x(d.fpr)).y((d) => y(Math.max(0.75, d.tpr)));
+    rocSvg
+      .append("path")
+      .datum(curve)
+      .attr("clip-path", "url(#fig7-roc-clip)")
+      .attr("fill", "none")
+      .attr("stroke", "#38bdf8")
+      .attr("stroke-width", 2.3)
+      .attr("d", line);
+
+    // Mark watch_th (0.396) and block_th (0.720)
+    const ptWatch = nearestPoint(DATA.meta.watch_th);
+    const ptBlock = nearestPoint(DATA.meta.block_th);
+
+    rocSvg.append("circle").attr("cx", x(ptWatch.fpr)).attr("cy", y(ptWatch.tpr)).attr("r", 4).attr("fill", "#f59e0b").attr("stroke", "#0c0f14").attr("stroke-width", 1.2);
+    rocSvg.append("text").attr("x", x(ptWatch.fpr) + 9).attr("y", y(ptWatch.tpr) + 13).attr("fill", "#fbbf24").attr("font-family", "var(--mono)").attr("font-size", 8.8).text("watch 0.396");
+
+    rocSvg.append("circle").attr("cx", x(ptBlock.fpr)).attr("cy", y(ptBlock.tpr)).attr("r", 4.5).attr("fill", "#10b981").attr("stroke", "#0c0f14").attr("stroke-width", 1.2);
+    rocSvg.append("text").attr("x", x(ptBlock.fpr) + 11).attr("y", y(ptBlock.tpr) + 14).attr("fill", "#6ee7b7").attr("font-family", "var(--mono)").attr("font-size", 8.8).text("block 0.720");
+
+    // Active slider cursor (clamp cleanly with indicator if zoomed past 25% FPR)
+    if (pt.fpr <= maxFpr) {
+      rocSvg.append("circle").attr("cx", x(pt.fpr)).attr("cy", y(Math.max(0.75, pt.tpr))).attr("r", 6.2).attr("fill", "none").attr("stroke", "#ffffff").attr("stroke-width", 2);
+    } else {
+      rocSvg.append("circle").attr("cx", rocW - rocM.r - 4).attr("cy", y(Math.max(0.75, pt.tpr))).attr("r", 5.5).attr("fill", "none").attr("stroke", "#ffffff").attr("stroke-dasharray", "2,2").attr("stroke-width", 1.8);
+      rocSvg.append("text").attr("x", rocW - rocM.r - 12).attr("y", y(Math.max(0.75, pt.tpr)) + 16).attr("text-anchor", "end").attr("fill", "#e2e8f0").attr("font-family", "var(--mono)").attr("font-size", 8.5).text(`-> ${(pt.fpr * 100).toFixed(1)}% FPR`);
+    }
+  }
+
+  if (document.getElementById("fig7-roc-zoom")) {
+    makeButtonGroup(
+      "#fig7-roc-zoom",
+      [
+        { id: "op25", label: "Zoom 0-25% FPR" },
+        { id: "full", label: "Full Curve (0-43%)" },
+      ],
+      rocZoom,
+      (id) => {
+        rocZoom = id;
+        renderDynamic();
+      }
+    );
+  }
+
+  tauSlider.value = String(DATA.meta.block_th);
+  tauSlider.addEventListener("input", () => {
+    tau = Number(tauSlider.value);
+    renderDynamic();
+  });
+
+  piSlider.value = String(logPi);
+  piSlider.addEventListener("input", () => {
+    logPi = Number(piSlider.value);
+    renderDynamic();
+  });
+
+  drawReliability();
+  renderDynamic();
+}
+
+function escapeHtml(s) {
   return String(s)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -12,1972 +2037,15 @@ function escHtml(s) {
     .replace(/"/g, "&quot;");
 }
 
-// Shared Floating Tooltip
-const tooltip = d3.select("body").append("div").attr("id", "d3-tooltip").attr("class", "d3-tooltip");
-function showTip(evt, html) {
-  tooltip.html(html).classed("show", true);
-  moveTip(evt);
-}
-function moveTip(evt) {
-  const node = tooltip.node();
-  if (!node) return;
-  const w = node.offsetWidth || 240;
-  const h = node.offsetHeight || 80;
-  const x = Math.max(12, Math.min(window.innerWidth - w - 12, evt.clientX + 14));
-  const y = Math.max(12, Math.min(window.innerHeight - h - 12, evt.clientY - 12));
-  tooltip.style("left", `${x}px`).style("top", `${y}px`);
-}
-function hideTip() {
-  tooltip.classed("show", false);
-}
-
-// =============================================================================
-// FIGURE 0: Exact 114,254-Byte CBSX v6 Binary Budget Map (in-place hover!)
-// =============================================================================
-const SEG_COLORS = {
-  header: "#94a3b8",
-  subwords: "#38bdf8",
-  tok_emb: "#10b981",
-  chan_emb: "#34d399",
-  tcn_blocks: "#059669",
-  attn_pool: "#6ee7b7",
-  mlp_head: "#2dd4bf",
-  gbdt: "#f59e0b",
-};
-
-let activeSegId = "tcn_blocks";
-
-function renderFig0Budget() {
-  const stage = d3.select("#fig0-budget-svg");
-  const detail = d3.select("#fig0-budget-detail");
-  if (stage.empty()) return;
-
-  const mob = isMobile();
-  const W = mob ? 380 : 800;
-  const H = mob ? 122 : 114;
-  const padX = 12;
-  const barY = 34;
-  const barH = 44;
-  const usableW = W - 2 * padX;
-  const total = DATA.total_bytes;
-
-  const minVisual = mob ? 12 : 16;
-  const rawWidths = DATA.segments.map((s) => (s.bytes / total) * usableW);
-  let deficit = 0;
-  const widths = rawWidths.map((w) => {
-    if (w < minVisual) {
-      deficit += minVisual - w;
-      return minVisual;
-    }
-    return w;
-  });
-  const bigSum = widths.reduce((acc, w, i) => (rawWidths[i] >= minVisual ? acc + w : acc), 0);
-  const finalW = widths.map((w, i) => (rawWidths[i] >= minVisual ? w - deficit * (w / bigSum) : w));
-
-  let curX = padX;
-  const rects = DATA.segments.map((s, i) => {
-    const r = { ...s, x: curX, w: finalW[i], pct: ((100 * s.bytes) / total).toFixed(2) };
-    curX += finalW[i];
-    return r;
-  });
-
-  function syncFig0Selection() {
-    stage
-      .selectAll("rect.seg-rect")
-      .attr("fill-opacity", (d) => (d.id === activeSegId ? 0.92 : 0.45))
-      .attr("stroke", (d) => (d.id === activeSegId ? "#ffffff" : SEG_COLORS[d.id]))
-      .attr("stroke-width", (d) => (d.id === activeSegId ? 2 : 1));
-    const sel = rects.find((r) => r.id === activeSegId) || rects[4];
-    detail.html(
-      `<strong>${sel.label}</strong> (${sel.bytes.toLocaleString()} bytes, ${(sel.bytes / 1024).toFixed(2)} KB, ${sel.pct}% of bundle): ${sel.note}. <a href="${sel.section}">Jump to section</a>`
-    );
-  }
-
-  stage.html("");
-  const svg = stage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W} ${H}`)
-    .attr("role", "img")
-    .attr("aria-label", "Proportional byte budget of the 114,254-byte CBSX v6 model file");
-
-  const encStart = rects.find((r) => r.id === "tok_emb").x;
-  const encEnd = rects.find((r) => r.id === "mlp_head");
-  const encMid = Math.max(padX + 68, Math.min(W - padX - 135, (encStart + encEnd.x + encEnd.w) / 2));
-  const gbdtRect = rects.find((r) => r.id === "gbdt");
-  const gbdtMid = Math.min(W - padX - (mob ? 56 : 98), gbdtRect.x + gbdtRect.w / 2);
-
-  svg
-    .append("text")
-    .attr("x", encMid)
-    .attr("y", 18)
-    .attr("text-anchor", "middle")
-    .attr("fill", "#34d399")
-    .attr("font-family", "monospace")
-    .attr("font-size", mob ? 9 : 11)
-    .attr("font-weight", 700)
-    .text(mob ? "Neural: 57.1 KB (51%)" : "INT8 Neural Encoder: 58,436 B (57.1 KB · 51.1%)");
-
-  svg
-    .append("text")
-    .attr("x", gbdtMid)
-    .attr("y", 18)
-    .attr("text-anchor", "middle")
-    .attr("fill", "#fbbf24")
-    .attr("font-family", "monospace")
-    .attr("font-size", mob ? 9 : 11)
-    .attr("font-weight", 700)
-    .text(mob ? "GBDT: 53.0 KB (48%)" : "Monotonic GBDT: 54,318 B (53.0 KB · 47.5%)");
-
-  const g = svg.selectAll("g.seg").data(rects).join("g").attr("class", "seg").style("cursor", "pointer");
-
-  g.append("rect")
-    .attr("class", "seg-rect")
-    .attr("x", (d) => d.x + 1)
-    .attr("y", barY)
-    .attr("width", (d) => Math.max(4, d.w - 2))
-    .attr("height", barH)
-    .attr("rx", 4)
-    .attr("fill", (d) => SEG_COLORS[d.id] || "#38bdf8");
-
-  g.filter((d) => d.w >= (mob ? 52 : 70))
-    .append("text")
-    .attr("x", (d) => d.x + d.w / 2)
-    .attr("y", barY + barH / 2 + 4)
-    .attr("text-anchor", "middle")
-    .attr("fill", "#0b0f17")
-    .attr("font-family", "monospace")
-    .attr("font-size", mob ? 8.8 : 10.5)
-    .attr("font-weight", 700)
-    .text((d) => `${(d.bytes / 1024).toFixed(1)} KB`);
-
-  svg
-    .append("text")
-    .attr("x", padX)
-    .attr("y", barY + barH + 19)
-    .attr("fill", "#93a3b8")
-    .attr("font-family", "monospace")
-    .attr("font-size", mob ? 8.6 : 10)
-    .text(mob ? "0 B (Hdr + Subwords)" : "Byte 0 (Header 24 B + Subwords 1.44 KB)");
-
-  svg
-    .append("text")
-    .attr("x", W - padX)
-    .attr("y", barY + barH + 19)
-    .attr("text-anchor", "end")
-    .attr("fill", "#93a3b8")
-    .attr("font-family", "monospace")
-    .attr("font-size", mob ? 8.6 : 10)
-    .text(mob ? "114,254 B (111.6 KB)" : "Byte 114,254 (111.58 KB total, strictly < 150 KB)");
-
-  g.on("mouseenter", (evt, d) => {
-    activeSegId = d.id;
-    syncFig0Selection();
-    showTip(
-      evt,
-      `<div class="tt-title">${d.label}</div>
-       <div class="tt-row"><span>Exact size:</span><strong>${d.bytes.toLocaleString()} B (${(d.bytes / 1024).toFixed(2)} KB · ${d.pct}%)</strong></div>
-       <div class="tt-sub">${d.note}</div>`
-    );
-  })
-    .on("mousemove", moveTip)
-    .on("mouseleave", hideTip)
-    .on("click", (_, d) => {
-      activeSegId = d.id;
-      syncFig0Selection();
-      const target = document.querySelector(d.section);
-      if (target) target.scrollIntoView({ behavior: "smooth" });
-    });
-
-  syncFig0Selection();
-}
-
-// =============================================================================
-// FIGURE 1: Peak-Syntax Windowing & 8 Byte-Geometry Scalars (Shannon Entropy)
-// =============================================================================
-let fig1Preset = "padded_sqli";
-let fig1Text = sim.WINDOW_PRESETS.padded_sqli.text;
-
-function renderFig1() {
-  const presetsEl = d3.select("#fig1-win-presets");
-  const inputEl = document.getElementById("fig1-win-input");
-  const bannerEl = d3.select("#fig1-win-banner");
-  const winSvgEl = d3.select("#fig1-win-svg");
-  const geoSvgEl = d3.select("#fig1-geo-svg");
-  if (presetsEl.empty() || !inputEl) return;
-
-  const pKeys = Object.keys(sim.WINDOW_PRESETS);
-  presetsEl
-    .selectAll("button")
-    .data(pKeys)
-    .join("button")
-    .attr("class", (k) => `btn ${fig1Preset === k ? "active" : ""}`)
-    .text((k) => sim.WINDOW_PRESETS[k].label)
-    .on("click", (_, k) => {
-      fig1Preset = k;
-      fig1Text = sim.WINDOW_PRESETS[k].text;
-      inputEl.value = fig1Text;
-      renderFig1();
-    });
-
-  if (inputEl.value !== fig1Text) inputEl.value = fig1Text;
-  if (!inputEl.dataset.bound) {
-    inputEl.dataset.bound = "1";
-    inputEl.addEventListener("input", () => {
-      fig1Preset = null;
-      fig1Text = inputEl.value;
-      renderFig1();
-    });
-  }
-
-  const res = sim.computeLeafGeoScalars(fig1Text);
-  const pk = res.peak;
-
-  const presetObj = fig1Preset ? sim.WINDOW_PRESETS[fig1Preset] : null;
-  const note = presetObj
-    ? presetObj.explain
-    : pk.usedPeakSnap
-    ? `Peak-syntax detector spiked to score ${pk.bestScore} at byte ${pk.snappedTrigger} and snapped the 512-byte neural slice to bytes ${pk.sliceStart}..${pk.sliceEnd}.`
-    : `Input is ${pk.totalBytes} bytes with peak density score ${pk.bestScore}. The encoder reads from byte 0..${pk.sliceEnd} with Shannon entropy ${res.entBits.toFixed(2)} bits/byte.`;
-
-  const bannerCls =
-    presetObj && presetObj.kind === "tradeoff_miss"
-      ? "vb-bad"
-      : presetObj && presetObj.kind === "benign"
-      ? "vb-good"
-      : pk.usedPeakSnap
-      ? "vb-good"
-      : "vb-warn";
-
-  bannerEl
-    .attr("class", `verdict-banner ${bannerCls}`)
-    .html(
-      `<strong>${pk.totalBytes} bytes</strong> | Peak window score: <strong>${pk.bestScore}</strong> | Neural slice: <code>bytes ${pk.sliceStart}..${pk.sliceEnd}</code> | Shannon entropy H = <strong>${res.entBits.toFixed(2)} bits/byte</strong>.<br/><span style="color:#b8c6d9">${note}</span>`
-    );
-
-  // Chart A: Syntax Density Curve across Byte Offsets
-  const mob = isMobile();
-  const W = mob ? 380 : 780;
-  const H = 188;
-  const padL = 44;
-  const padR = 16;
-  const padT = 26;
-  const padB = 34;
-
-  winSvgEl.html("");
-  const svg = winSvgEl
-    .append("svg")
-    .attr("viewBox", `0 0 ${W} ${H}`)
-    .attr("role", "img")
-    .attr("aria-label", "128-byte sliding syntax density score along the input byte stream");
-
-  const maxX = Math.max(160, pk.totalBytes);
-  const maxY = Math.max(36, d3.max(pk.windows, (d) => d.score) * 1.18);
-  const x = d3.scaleLinear().domain([0, maxX]).range([padL, W - padR]);
-  const y = d3.scaleLinear().domain([0, maxY]).range([H - padB, padT]);
-
-  svg
-    .append("line")
-    .attr("x1", padL)
-    .attr("x2", W - padR)
-    .attr("y1", y(18))
-    .attr("y2", y(18))
-    .attr("stroke", "#f59e0b")
-    .attr("stroke-dasharray", "4,4")
-    .attr("opacity", 0.7);
-  svg
-    .append("text")
-    .attr("x", W - padR - 4)
-    .attr("y", y(18) - 4)
-    .attr("text-anchor", "end")
-    .attr("fill", "#fbbf24")
-    .attr("font-family", "monospace")
-    .attr("font-size", mob ? 8.5 : 9.5)
-    .text(mob ? "Snap >= 18" : "Snap threshold (score >= 18)");
-
-  // Naive front 160 B box
-  svg
-    .append("rect")
-    .attr("x", x(0))
-    .attr("y", padT)
-    .attr("width", Math.max(2, x(Math.min(maxX, 160)) - x(0)))
-    .attr("height", H - padT - padB)
-    .attr("fill", "rgba(239,68,68,0.08)")
-    .attr("stroke", "rgba(239,68,68,0.45)")
-    .attr("stroke-dasharray", "3,3");
-  svg
-    .append("text")
-    .attr("x", x(0) + 4)
-    .attr("y", padT + 12)
-    .attr("fill", "#fca5a5")
-    .attr("font-family", "monospace")
-    .attr("font-size", mob ? 8.4 : 9.2)
-    .text("Naive 0..160 B");
-
-  // Snapped 512 B window highlight
-  const isMiss = presetObj && presetObj.kind === "tradeoff_miss";
-  svg
-    .append("rect")
-    .attr("x", x(pk.sliceStart))
-    .attr("y", padT)
-    .attr("width", Math.max(6, x(pk.sliceEnd) - x(pk.sliceStart)))
-    .attr("height", H - padT - padB)
-    .attr("fill", isMiss ? "rgba(239,68,68,0.14)" : "rgba(16,185,129,0.14)")
-    .attr("stroke", isMiss ? "#ef4444" : "#10b981")
-    .attr("stroke-width", 1.5);
-  svg
-    .append("text")
-    .attr("x", Math.min(W - padR - 4, Math.max(padL + 4, x(pk.sliceStart) + 5)))
-    .attr("y", padT + 25)
-    .attr("text-anchor", x(pk.sliceStart) > W - 150 ? "end" : "start")
-    .attr("fill", isMiss ? "#f87171" : "#34d399")
-    .attr("font-family", "monospace")
-    .attr("font-size", mob ? 8.5 : 9.5)
-    .attr("font-weight", 700)
-    .text(`v12 slice (${pk.sliceStart}..${pk.sliceEnd} B)`);
-
-  const area = d3
-    .area()
-    .x((d) => x(d.mid))
-    .y0(H - padB)
-    .y1((d) => y(d.score))
-    .curve(d3.curveMonotoneX);
-  const line = d3
-    .line()
-    .x((d) => x(d.mid))
-    .y((d) => y(d.score))
-    .curve(d3.curveMonotoneX);
-
-  svg.append("path").datum(pk.windows).attr("d", area).attr("fill", "rgba(56,189,248,0.18)");
-  svg.append("path").datum(pk.windows).attr("d", line).attr("fill", "none").attr("stroke", "#38bdf8").attr("stroke-width", 2.2);
-
-  svg
-    .selectAll("circle.wpt")
-    .data(pk.windows)
-    .join("circle")
-    .attr("class", "wpt")
-    .attr("cx", (d) => x(d.mid))
-    .attr("cy", (d) => y(d.score))
-    .attr("r", (d) => (d.start === pk.bestPos ? 5 : 2.8))
-    .attr("fill", (d) => (d.start === pk.bestPos ? (isMiss ? "#ef4444" : "#10b981") : "#38bdf8"))
-    .attr("stroke", "#0c0f14")
-    .attr("stroke-width", 1)
-    .on("mouseenter", (evt, d) =>
-      showTip(
-        evt,
-        `<div class="tt-title">128 B Window (${d.start}..${d.end} B)</div>
-         <div class="tt-row"><span>Trigger density score:</span><strong>${d.score}</strong></div>`
-      )
-    )
-    .on("mousemove", moveTip)
-    .on("mouseleave", hideTip);
-
-  svg
-    .append("g")
-    .attr("transform", `translate(0,${H - padB})`)
-    .call(d3.axisBottom(x).ticks(mob ? 4 : 7).tickFormat((d) => `${d} B`))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9.2))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg
-    .append("g")
-    .attr("transform", `translate(${padL},0)`)
-    .call(d3.axisLeft(y).ticks(4))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9.2))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg
-    .append("text")
-    .attr("x", mob ? 8 : padL + 4)
-    .attr("y", 14)
-    .attr("fill", "#cbd5e1")
-    .attr("font-size", mob ? 9.6 : 10.5)
-    .attr("font-weight", 700)
-    .text(mob ? "Sliding 128 B Trigger Score (stride 32 B)" : "Sliding 128-Byte Syntax Density Score (stride 32 B)");
-
-  // Chart B: 8 Pure Byte-Geometry Scalars (mobile-safe margins)
-  const gW = mob ? 380 : 780;
-  const rowH = 26;
-  const gH = 30 + res.scalars.length * rowH + 8;
-  const lblX = mob ? 124 : 210;
-  const barX0 = lblX + 10;
-  const barX1 = gW - (mob ? 98 : 118);
-  const bx = d3.scaleLinear().domain([0, 1]).range([barX0, barX1]);
-
-  geoSvgEl.html("");
-  const gsvg = geoSvgEl
-    .append("svg")
-    .attr("viewBox", `0 0 ${gW} ${gH}`)
-    .attr("role", "img")
-    .attr("aria-label", "Eight pure byte-geometry scalars fed into the neural encoder");
-
-  gsvg
-    .append("text")
-    .attr("x", mob ? 6 : barX0)
-    .attr("y", 15)
-    .attr("fill", "#cbd5e1")
-    .attr("font-size", mob ? 9.6 : 10.5)
-    .attr("font-weight", 700)
-    .text(mob ? "8 Byte-Geometry Scalars (No CRS Rule Scores)" : "8 Independent Byte-Geometry Scalars (No CRS Rule Scores Enter Neural Head)");
-
-  res.scalars.forEach((sc, i) => {
-    const cy = 28 + i * rowH;
-    const isBenignHint = sc.key === "looks_auth" || sc.key === "looks_prose";
-    const col = isBenignHint ? "#10b981" : sc.key === "entropy" ? "#8b5cf6" : "#38bdf8";
-
-    gsvg
-      .append("text")
-      .attr("x", lblX)
-      .attr("y", cy + 14)
-      .attr("text-anchor", "end")
-      .attr("fill", "#cbd5e1")
-      .attr("font-size", mob ? 8.8 : 11)
-      .text(mob ? sc.label.replace(" ln(1+L)/8", "").replace(" H/6", "").replace(" (of 7)", "") : sc.label);
-
-    gsvg
-      .append("rect")
-      .attr("x", barX0)
-      .attr("y", cy + 4)
-      .attr("width", barX1 - barX0)
-      .attr("height", 13)
-      .attr("rx", 3)
-      .attr("fill", "#1a2232");
-
-    gsvg
-      .append("rect")
-      .attr("x", barX0)
-      .attr("y", cy + 4)
-      .attr("width", Math.max(2, bx(sc.value) - barX0))
-      .attr("height", 13)
-      .attr("rx", 3)
-      .attr("fill", col);
-
-    gsvg
-      .append("text")
-      .attr("x", barX1 + 6)
-      .attr("y", cy + 14)
-      .attr("fill", "#e2e8f0")
-      .attr("font-family", "monospace")
-      .attr("font-size", mob ? 8.6 : 10)
-      .text(`${sc.value.toFixed(2)} (${sc.raw})`);
-  });
-}
-
-// =============================================================================
-// FIGURE 2: Live Real-Subword Tokenizer & Channel Addition (vocab = 384)
-// =============================================================================
-let fig2Preset = "xss";
-let fig2Text = sim.TOKENIZER_PRESETS.xss.text;
-let fig2Chan = 3;
-
-function renderFig2() {
-  const presetsEl = d3.select("#fig2-tok-presets");
-  const inputEl = document.getElementById("fig2-tok-input");
-  const chanEl = d3.select("#fig2-chan-pills");
-  const statsEl = d3.select("#fig2-tok-stats");
-  const stripEl = d3.select("#fig2-tok-strip");
-  if (presetsEl.empty() || !inputEl) return;
-
-  presetsEl
-    .selectAll("button")
-    .data(Object.keys(sim.TOKENIZER_PRESETS))
-    .join("button")
-    .attr("class", (k) => `btn ${fig2Preset === k ? "active" : ""}`)
-    .text((k) => sim.TOKENIZER_PRESETS[k].label)
-    .on("click", (_, k) => {
-      fig2Preset = k;
-      fig2Text = sim.TOKENIZER_PRESETS[k].text;
-      inputEl.value = fig2Text;
-      renderFig2();
-    });
-
-  if (inputEl.value !== fig2Text) inputEl.value = fig2Text;
-  if (!inputEl.dataset.bound) {
-    inputEl.dataset.bound = "1";
-    inputEl.addEventListener("input", () => {
-      fig2Preset = null;
-      fig2Text = inputEl.value;
-      renderFig2();
-    });
-  }
-
-  chanEl
-    .selectAll("button")
-    .data(sim.CHANNELS_V12)
-    .join("button")
-    .attr("class", (c) => `btn ${fig2Chan === c.id ? "active" : ""}`)
-    .text((c) => c.label)
-    .on("click", (_, c) => {
-      fig2Chan = c.id;
-      renderFig2();
-    });
-
-  const tok = sim.tokenizeV12(fig2Text, DATA.subwords, 96);
-  const activeChan = sim.CHANNELS_V12[fig2Chan];
-
-  statsEl.html(`
-    <div class="metric-tile">
-      <div class="mt-lbl">Input Bytes → Tokens</div>
-      <div class="mt-val accent">${tok.inputBytes} B → ${tok.tokens.length} / 96</div>
-      <div class="mt-sub">${tok.compressionRatio}× byte compression</div>
-    </div>
-    <div class="metric-tile">
-      <div class="mt-lbl">Learned Subword Hits</div>
-      <div class="mt-val good">${tok.subwordHits}</div>
-      <div class="mt-sub">Matched from real 256-entry table</div>
-    </div>
-    <div class="metric-tile">
-      <div class="mt-lbl">Collapsed Non-ASCII</div>
-      <div class="mt-val" style="color:#c4b5fd">${tok.nonAsciiHits}</div>
-      <div class="mt-sub">Mapped cleanly to ID 1 (no aliasing)</div>
-    </div>
-    <div class="metric-tile">
-      <div class="mt-lbl">Initial Embedding Vector</div>
-      <div class="mt-val" style="font-size:0.95rem">E_tok[id] + E_chan[${activeChan.id}]</div>
-      <div class="mt-sub">${activeChan.desc}</div>
-    </div>
-  `);
-
-  stripEl.html(
-    tok.tokens
-      .map((t) => {
-        const display = t.kind === "non_ascii" ? t.short : t.text === " " ? "SPC" : t.text === "\n" ? "\\n" : t.text;
-        const title =
-          t.kind === "subword"
-            ? `Learned subword ID ${t.id} (bytes ${t.startByte}..${t.endByte})`
-            : t.kind === "non_ascii"
-            ? `${t.text} → collapsed to token ID 1`
-            : `Single ASCII byte ID ${t.id}`;
-        return `<span class="tok-pill tok-${t.kind}" title="${escHtml(title)}"><span>${escHtml(display)}</span><span class="tok-id">${t.id}</span></span>`;
-      })
-      .join("")
-  );
-}
-
-// =============================================================================
-// FIGURE 3: Interactive Dilated Causal Receptive Field Tree (Break it first!)
-// =============================================================================
-const SAMPLE_SEQ_TOKENS = [
-  "1", "'", " ", "o", "r", " ", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a",
-  "a", "a", "a", "a", "a", "a", "a", "a", " ", "u", "n", "i", "o", "n", " ", "s",
-  "e", "l", "e", "c", "t", " ", "1", ",", "2", "-", "-"
-];
-let fig3Dilated = false; // Break it first! User toggles to FastSyntax Dilated to fix it
-let fig3TargetT = 36;
-
-function renderFig3() {
-  const tog = d3.select("#fig3-rf-toggle");
-  const slider = document.getElementById("fig3-rf-slider");
-  const valEl = d3.select("#fig3-rf-val");
-  const banner = d3.select("#fig3-rf-banner");
-  const stage = d3.select("#fig3-rf-svg");
-  if (tog.empty() || !slider || stage.empty()) return;
-
-  tog
-    .selectAll("button")
-    .data([
-      [false, "Naive Undilated (d=1,1,1 · RF=13)"],
-      [true, "FastSyntax Dilated (d=1,3,9 · RF=53)"],
-    ])
-    .join("button")
-    .attr("class", (d) => `btn ${fig3Dilated === d[0] ? "active" : ""}`)
-    .text((d) => d[1])
-    .on("click", (_, d) => {
-      fig3Dilated = d[0];
-      renderFig3();
-    });
-
-  slider.max = String(SAMPLE_SEQ_TOKENS.length - 1);
-  slider.value = String(fig3TargetT);
-  if (!slider.dataset.bound) {
-    slider.dataset.bound = "1";
-    slider.addEventListener("input", () => {
-      fig3TargetT = Number(slider.value);
-      renderFig3();
-    });
-  }
-
-  const dilations = fig3Dilated ? [1, 3, 9] : [1, 1, 1];
-  const rf = sim.computeReceptiveField(SAMPLE_SEQ_TOKENS.length, fig3TargetT, 5, dilations);
-  valEl.text(`token t = ${rf.targetT} ("${SAMPLE_SEQ_TOKENS[rf.targetT]}")`);
-
-  const seesQuote = rf.active[0].includes(1);
-  const seesSelect = rf.active[0].includes(36) || rf.targetT === 36;
-  banner
-    .attr("class", `verdict-banner ${fig3Dilated && seesQuote ? "vb-good" : !fig3Dilated && !seesQuote ? "vb-bad" : "vb-warn"}`)
-    .html(
-      fig3Dilated
-        ? `<strong>Dilations [1, 3, 9] → Receptive field = ${rf.theoreticalRf} tokens.</strong> From output token <code>t=${rf.targetT}</code>, the network connects back across <strong>${rf.spanCovered}</strong> tokens (reaching ${seesQuote ? "all the way back to the opening quote at t=1!" : `token t=${rf.active[0][0]}`}). Same parameter count as undilated, zero quadratic attention.`
-        : `<strong>Undilated [1, 1, 1] → Receptive field = only ${rf.theoreticalRf} tokens.</strong> From output token <code>t=${rf.targetT}</code>, visibility stops at token <code>t=${rf.active[0][0]}</code>. ${!seesQuote && seesSelect ? "It cannot connect the quote breakout at t=1 to SELECT across 18 bytes of filler! Click FastSyntax Dilated above to see the fix." : "Drag t to 36 (the end of SELECT) to watch the quote breakout vanish."}`
-    );
-
-  const mob = isMobile();
-  const W = mob ? 420 : 820;
-  const H = 290;
-  const padL = mob ? 48 : 112;
-  const padR = 16;
-  const N = SAMPLE_SEQ_TOKENS.length;
-  const x = d3.scaleLinear().domain([0, N - 1]).range([padL, W - padR]);
-  const layerY = [240, 178, 114, 48];
-  const layerNames = [
-    mob ? "Input" : "Input Tokens",
-    mob ? `B1 d=${dilations[0]}` : `Block 1 (d=${dilations[0]})`,
-    mob ? `B2 d=${dilations[1]}` : `Block 2 (d=${dilations[1]})`,
-    mob ? `B3 d=${dilations[2]}` : `Block 3 (d=${dilations[2]})`,
-  ];
-
-  stage.html("");
-  const svg = stage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W} ${H}`)
-    .attr("role", "img")
-    .attr("aria-label", "Dilated causal 1D convolution receptive field tree");
-
-  layerY.forEach((ly, li) => {
-    svg
-      .append("text")
-      .attr("x", padL - 10)
-      .attr("y", ly + 4)
-      .attr("text-anchor", "end")
-      .attr("fill", li === 3 ? "#38bdf8" : "#93a3b8")
-      .attr("font-family", "monospace")
-      .attr("font-size", mob ? 8.5 : 10)
-      .attr("font-weight", li === 3 ? 700 : 500)
-      .text(layerNames[li]);
-  });
-
-  const edgeCols = ["#10b981", "#38bdf8", "#a78bfa"];
-  svg
-    .selectAll("line.rf-edge")
-    .data(rf.edges)
-    .join("line")
-    .attr("class", "rf-edge")
-    .attr("x1", (d) => x(d.fromPos))
-    .attr("y1", (d) => layerY[d.fromLayer])
-    .attr("x2", (d) => x(d.toPos))
-    .attr("y2", (d) => layerY[d.toLayer])
-    .attr("stroke", (d) => edgeCols[d.fromLayer])
-    .attr("stroke-width", (d) => (d.toLayer === 3 ? 1.8 : d.toLayer === 2 ? 1.15 : 0.75))
-    .attr("opacity", (d) => (d.toLayer === 3 ? 0.9 : d.toLayer === 2 ? 0.45 : 0.25));
-
-  for (let li = 0; li < 4; li++) {
-    const actSet = new Set(rf.active[li]);
-    const nodes = d3.range(N).map((i) => ({ i, active: actSet.has(i), isTarget: li === 3 && i === rf.targetT }));
-    svg
-      .selectAll(`circle.l${li}`)
-      .data(nodes)
-      .join("circle")
-      .attr("class", `l${li}`)
-      .attr("cx", (d) => x(d.i))
-      .attr("cy", layerY[li])
-      .attr("r", (d) => (d.isTarget ? 6 : li === 3 ? 3.5 : d.active ? 3.8 : 2.3))
-      .attr("fill", (d) => {
-        if (d.isTarget) return "#38bdf8";
-        if (li === 3) return "#1e3a5f";
-        if (li === 0 && d.i === 1) return d.active ? "#ef4444" : "#7f1d1d";
-        if (d.active) return li === 0 ? "#10b981" : "#e2e8f0";
-        return "#243044";
-      })
-      .attr("stroke", (d) => (d.isTarget ? "#ffffff" : li === 3 ? "#38bdf8" : "none"))
-      .attr("stroke-width", (d) => (d.isTarget ? 1.6 : li === 3 ? 0.8 : 0))
-      .style("pointer-events", "none");
-
-    // Large invisible hit targets on top output row so clicking any position is effortless
-    if (li === 3) {
-      svg
-        .selectAll("circle.l3-hit")
-        .data(nodes)
-        .join("circle")
-        .attr("class", "l3-hit")
-        .attr("cx", (d) => x(d.i))
-        .attr("cy", layerY[3])
-        .attr("r", 9)
-        .attr("fill", "transparent")
-        .style("cursor", "pointer")
-        .on("click", (_, d) => {
-          fig3TargetT = d.i;
-          renderFig3();
-        });
-    }
-  }
-
-  SAMPLE_SEQ_TOKENS.forEach((ch, i) => {
-    const isHit = rf.active[0].includes(i);
-    const isQuote = i === 1;
-    const isSql = i >= 25 && i <= 36;
-    svg
-      .append("text")
-      .attr("x", x(i))
-      .attr("y", 262)
-      .attr("text-anchor", "middle")
-      .attr("font-family", "monospace")
-      .attr("font-size", mob ? 8 : 10)
-      .attr("font-weight", isQuote || isSql ? 700 : 400)
-      .attr("fill", isQuote ? (isHit ? "#f87171" : "#7f1d1d") : isSql ? (isHit ? "#34d399" : "#475569") : isHit ? "#cbd5e1" : "#475569")
-      .text(ch === " " ? "·" : ch);
-  });
-
-  svg
-    .append("text")
-    .attr("x", x(1))
-    .attr("y", 279)
-    .attr("text-anchor", "start")
-    .attr("fill", seesQuote ? "#f87171" : "#94a3b8")
-    .attr("font-family", "monospace")
-    .attr("font-size", 9)
-    .text(seesQuote ? "quote (seen)" : "quote (blind!)");
-
-  svg
-    .append("text")
-    .attr("x", x(31))
-    .attr("y", 279)
-    .attr("text-anchor", "middle")
-    .attr("fill", "#34d399")
-    .attr("font-family", "monospace")
-    .attr("font-size", 9)
-    .text("UNION SELECT (click top row to move t)");
-}
-
-// =============================================================================
-// FIGURE 4: GLU Dimmer Gate + Dual Pooling (Clean Header Readouts + Y Labels)
-// =============================================================================
-let fig4SignalA = 2.4;
-let fig4GateB = 1.5;
-let fig4ProseN = 36;
-
-function renderFig4() {
-  const sA = document.getElementById("fig4-glu-a");
-  const sB = document.getElementById("fig4-glu-b");
-  const sP = document.getElementById("fig4-prose-slider");
-  if (!sA || !sB || !sP) return;
-
-  if (!sA.dataset.bound) {
-    sA.dataset.bound = "1";
-    sA.addEventListener("input", () => {
-      fig4SignalA = Number(sA.value);
-      renderFig4();
-    });
-    sB.addEventListener("input", () => {
-      fig4GateB = Number(sB.value);
-      renderFig4();
-    });
-    sP.addEventListener("input", () => {
-      fig4ProseN = Number(sP.value);
-      renderFig4();
-    });
-  }
-
-  d3.select("#fig4-glu-a-val").text(`a = ${fig4SignalA.toFixed(1)}`);
-  d3.select("#fig4-glu-b-val").text(`b = ${fig4GateB.toFixed(1)}`);
-  d3.select("#fig4-prose-val").text(`${fig4ProseN} decoy words`);
-
-  // Panel A: GLU Gate Sigmoid Curve (status strip cleanly above plot area!)
-  const gluStage = d3.select("#fig4-glu-svg");
-  const W1 = 360;
-  const H1 = 224;
-  const pL = 48;
-  const pR = 14;
-  const pT = 30;
-  const pB = 34;
-
-  const curve = sim.computeGluCurve(fig4SignalA);
-  const sigB = sim.sigmoid(fig4GateB);
-  const gluOut = fig4SignalA * sigB;
-
-  const x1 = d3.scaleLinear().domain([-6, 6]).range([pL, W1 - pR]);
-  const y1 = d3.scaleLinear().domain([-4.2, 4.2]).range([H1 - pB, pT]);
-
-  gluStage.html("");
-  const svg1 = gluStage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W1} ${H1}`)
-    .attr("role", "img")
-    .attr("aria-label", "Gated Linear Unit output a times sigmoid of b");
-
-  svg1
-    .append("text")
-    .attr("x", pL)
-    .attr("y", 15)
-    .attr("fill", "#34d399")
-    .attr("font-family", "monospace")
-    .attr("font-size", 9.8)
-    .attr("font-weight", 700)
-    .text(`σ(${fig4GateB.toFixed(1)}) = ${sigB.toFixed(3)}  →  a·σ(b) = ${gluOut.toFixed(2)}`);
-
-  svg1.append("line").attr("x1", pL).attr("x2", W1 - pR).attr("y1", y1(0)).attr("y2", y1(0)).attr("stroke", "#334155");
-  svg1.append("line").attr("x1", x1(0)).attr("x2", x1(0)).attr("y1", pT).attr("y2", H1 - pB).attr("stroke", "#334155").attr("stroke-dasharray", "3,3");
-
-  const lineOut = d3.line().x((d) => x1(d.b)).y((d) => y1(d.out));
-  svg1.append("path").datum(curve).attr("d", lineOut).attr("fill", "none").attr("stroke", "#10b981").attr("stroke-width", 2.4);
-  svg1.append("circle").attr("cx", x1(fig4GateB)).attr("cy", y1(gluOut)).attr("r", 6).attr("fill", "#38bdf8").attr("stroke", "#fff").attr("stroke-width", 1.6);
-
-  svg1
-    .append("g")
-    .attr("transform", `translate(0,${H1 - pB})`)
-    .call(d3.axisBottom(x1).ticks(5))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg1
-    .append("g")
-    .attr("transform", `translate(${pL},0)`)
-    .call(d3.axisLeft(y1).ticks(5))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg1.append("text").attr("x", (pL + W1 - pR) / 2).attr("y", H1 - 4).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-size", 9.4).text("Gate logit b (negative closes, positive opens)");
-  svg1.append("text").attr("x", 13).attr("y", (pT + H1 - pB) / 2).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-size", 9.4).attr("transform", `rotate(-90 13 ${(pT + H1 - pB) / 2})`).text("GLU output");
-
-  // Panel B: Pooling Dilution Curve (legend cleanly in top header strip above pT!)
-  const poolStage = d3.select("#fig4-pool-svg");
-  const poolPts = d3.range(0, 81, 4).map((n) => sim.simulatePoolingDilution(n));
-  const curPool = sim.simulatePoolingDilution(fig4ProseN);
-
-  const pT2 = 38;
-  const x2 = d3.scaleLinear().domain([0, 80]).range([pL, W1 - pR]);
-  const y2 = d3.scaleLinear().domain([-0.6, 4.8]).range([H1 - pB, pT2]);
-
-  poolStage.html("");
-  const svg2 = poolStage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W1} ${H1}`)
-    .attr("role", "img")
-    .attr("aria-label", "Global Max and Softmax Attention pooling resist polite prose dilution while Average pooling collapses");
-
-  // Top readout strip (zero collisions even at N = 0!)
-  svg2.append("text").attr("x", pL).attr("y", 13).attr("fill", "#34d399").attr("font-family", "monospace").attr("font-size", 9).attr("font-weight", 700).text(`Max: ${curPool.maxVal.toFixed(2)}`);
-  svg2.append("text").attr("x", pL + 78).attr("y", 13).attr("fill", "#38bdf8").attr("font-family", "monospace").attr("font-size", 9).attr("font-weight", 700).text(`Attn: ${curPool.attnVal.toFixed(2)} (${curPool.attnMassOnAttackPct}%)`);
-  svg2.append("text").attr("x", pL).attr("y", 27).attr("fill", "#f87171").attr("font-family", "monospace").attr("font-size", 9).attr("font-weight", 700).text(`Naive Avg: ${curPool.avgVal.toFixed(2)} ${curPool.avgVal < 0.8 ? "(diluted!)" : ""}`);
-
-  svg2.append("line").attr("x1", pL).attr("x2", W1 - pR).attr("y1", y2(0)).attr("y2", y2(0)).attr("stroke", "#334155");
-  svg2.append("line").attr("x1", x2(fig4ProseN)).attr("x2", x2(fig4ProseN)).attr("y1", pT2).attr("y2", H1 - pB).attr("stroke", "#475569").attr("stroke-dasharray", "3,3");
-
-  const mkLine = (field) => d3.line().x((d) => x2(d.numProseTokens)).y((d) => y2(d[field]));
-  svg2.append("path").datum(poolPts).attr("d", mkLine("maxVal")).attr("fill", "none").attr("stroke", "#10b981").attr("stroke-width", 2.2);
-  svg2.append("path").datum(poolPts).attr("d", mkLine("attnVal")).attr("fill", "none").attr("stroke", "#38bdf8").attr("stroke-width", 2.2);
-  svg2.append("path").datum(poolPts).attr("d", mkLine("avgVal")).attr("fill", "none").attr("stroke", "#ef4444").attr("stroke-width", 2.2).attr("stroke-dasharray", "5,4");
-
-  [
-    { v: curPool.maxVal, c: "#10b981" },
-    { v: curPool.attnVal, c: "#38bdf8" },
-    { v: curPool.avgVal, c: "#ef4444" },
-  ].forEach((pt) => {
-    svg2.append("circle").attr("cx", x2(fig4ProseN)).attr("cy", y2(pt.v)).attr("r", 4.5).attr("fill", pt.c).attr("stroke", "#0c0f14").attr("stroke-width", 1.2);
-  });
-
-  svg2
-    .append("g")
-    .attr("transform", `translate(0,${H1 - pB})`)
-    .call(d3.axisBottom(x2).ticks(5))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg2
-    .append("g")
-    .attr("transform", `translate(${pL},0)`)
-    .call(d3.axisLeft(y2).ticks(5))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg2.append("text").attr("x", (pL + W1 - pR) / 2).attr("y", H1 - 4).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-size", 9.4).text("Appended harmless prose tokens (N)");
-  svg2.append("text").attr("x", 13).attr("y", (pT2 + H1 - pB) / 2).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-size", 9.4).attr("transform", `rotate(-90 13 ${(pT2 + H1 - pB) / 2})`).text("Pooled activation");
-}
-
-// =============================================================================
-// FIGURE 5: Symmetric Per-Channel vs. Per-Tensor INT8 (Real Pre-QAT FP32 Rows!)
-// =============================================================================
-let fig5Mode = "per_tensor"; // Break it first! Dragging outlier slider immediately crushes weights
-let fig5Outlier = 4.0;
-
-function renderFig5() {
-  const tog = d3.select("#fig5-quant-toggle");
-  const slider = document.getElementById("fig5-outlier-slider");
-  const valEl = d3.select("#fig5-outlier-val");
-  const metricsEl = d3.select("#fig5-quant-metrics");
-  const stage = d3.select("#fig5-quant-svg");
-  if (tog.empty() || !slider || stage.empty()) return;
-
-  tog
-    .selectAll("button")
-    .data([
-      ["per_tensor", "Per-Tensor INT8 (1 Shared Scale)"],
-      ["per_channel", "FastSyntax Per-Channel INT8 (1/Row)"],
-    ])
-    .join("button")
-    .attr("class", (d) => `btn ${fig5Mode === d[0] ? "active" : ""}`)
-    .text((d) => d[1])
-    .on("click", (_, d) => {
-      fig5Mode = d[0];
-      renderFig5();
-    });
-
-  slider.value = String(fig5Outlier);
-  if (!slider.dataset.bound) {
-    slider.dataset.bound = "1";
-    slider.addEventListener("input", () => {
-      fig5Outlier = Number(slider.value);
-      renderFig5();
-    });
-  }
-  valEl.text(`${fig5Outlier.toFixed(1)}× outlier`);
-
-  // Compute exact quantization over ALL 96 real pre-QAT FP32 weights so Row 0 scale == 0.00263 exactly!
-  const chSmallAll = DATA.sample_fc2.ch_small.weights;
-  const chLargeAll = DATA.sample_fc2.ch_large.weights;
-  const q = sim.simulateQuantization(chSmallAll, chLargeAll, fig5Outlier);
-  const cur = fig5Mode === "per_channel" ? q.perChannel.small : q.perTensor.small;
-
-  metricsEl.html(`
-    <div class="metric-tile">
-      <div class="mt-lbl">Row 0 Step Size (s)</div>
-      <div class="mt-val ${fig5Mode === "per_channel" ? "good" : "warn"}">${cur.scale.toFixed(5)}</div>
-      <div class="mt-sub">True 96-wt max_abs = ${q.maxSmall}</div>
-    </div>
-    <div class="metric-tile">
-      <div class="mt-lbl">Signal-to-Noise (SNR)</div>
-      <div class="mt-val ${cur.snrDb >= 35 ? "good" : cur.snrDb >= 24 ? "warn" : "bad"}">${cur.snrDb} dB</div>
-      <div class="mt-sub">Higher dB = cleaner weights</div>
-    </div>
-    <div class="metric-tile">
-      <div class="mt-lbl">Max Weight Error</div>
-      <div class="mt-val ${cur.maxErr < 0.003 ? "good" : "bad"}">${cur.maxErr.toFixed(5)}</div>
-      <div class="mt-sub">Mean abs error: ${cur.mae.toFixed(5)}</div>
-    </div>
-    <div class="metric-tile">
-      <div class="mt-lbl">Weights Crushed to 0</div>
-      <div class="mt-val ${cur.crushedToZero === 0 ? "good" : "bad"}">${cur.crushedToZero} / ${chSmallAll.length}</div>
-      <div class="mt-sub">Non-zero Row 0 weights lost</div>
-    </div>
-  `);
-
-  const mob = isMobile();
-  const W = mob ? 380 : 780;
-  const H = 228;
-  const padL = 46;
-  const padR = 14;
-  const padT = 26;
-  const padB = 34;
-  const plotCount = 32;
-
-  const x = d3.scaleBand().domain(d3.range(plotCount)).range([padL, W - padR]).padding(0.24);
-  const y = d3.scaleLinear().domain([-0.36, 0.36]).range([H - padB, padT]);
-
-  stage.html("");
-  const svg = stage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W} ${H}`)
-    .attr("role", "img")
-    .attr("aria-label", "True pre-quantization FP32 weights vs reconstructed INT8 weights on FastSyntax FC2 attack_logit channel");
-
-  svg.append("line").attr("x1", padL).attr("x2", W - padR).attr("y1", y(0)).attr("y2", y(0)).attr("stroke", "#475569");
-
-  const rows = chSmallAll.slice(0, plotCount).map((w, i) => ({
-    i,
-    orig: w,
-    recon: cur.recon[i],
-    qi: cur.q[i],
-    err: Math.abs(w - cur.recon[i]),
-  }));
-
-  svg
-    .selectAll("rect.qbar")
-    .data(rows)
-    .join("rect")
-    .attr("class", "qbar")
-    .attr("x", (d) => x(d.i))
-    .attr("y", (d) => Math.min(y(0), y(d.recon)))
-    .attr("width", x.bandwidth())
-    .attr("height", (d) => Math.max(1.5, Math.abs(y(d.recon) - y(0))))
-    .attr("rx", 2)
-    .attr("fill", fig5Mode === "per_channel" ? "#10b981" : "#f59e0b")
-    .attr("fill-opacity", 0.65)
-    .on("mouseenter", (evt, d) =>
-      showTip(
-        evt,
-        `<div class="tt-title">FC2 attack_logit weight w[${d.i}]</div>
-         <div class="tt-row"><span>Pre-QAT FP32:</span><strong>${d.orig.toFixed(5)}</strong></div>
-         <div class="tt-row"><span>Stored INT8 q:</span><strong>${d.qi}</strong></div>
-         <div class="tt-row"><span>Reconstructed:</span><strong>${d.recon.toFixed(5)}</strong></div>
-         <div class="tt-row"><span>Rounding error:</span><strong>${d.err.toFixed(5)}</strong></div>`
-      )
-    )
-    .on("mousemove", moveTip)
-    .on("mouseleave", hideTip);
-
-  svg
-    .selectAll("line.qerr")
-    .data(rows)
-    .join("line")
-    .attr("class", "qerr")
-    .attr("x1", (d) => x(d.i) + x.bandwidth() / 2)
-    .attr("x2", (d) => x(d.i) + x.bandwidth() / 2)
-    .attr("y1", (d) => y(d.orig))
-    .attr("y2", (d) => y(d.recon))
-    .attr("stroke", "#ef4444")
-    .attr("stroke-width", 1.8);
-
-  svg
-    .selectAll("circle.qorig")
-    .data(rows)
-    .join("circle")
-    .attr("class", "qorig")
-    .attr("cx", (d) => x(d.i) + x.bandwidth() / 2)
-    .attr("cy", (d) => y(d.orig))
-    .attr("r", 3)
-    .attr("fill", "#ffffff")
-    .attr("stroke", "#0c0f14")
-    .attr("stroke-width", 0.9);
-
-  svg
-    .append("g")
-    .attr("transform", `translate(${padL},0)`)
-    .call(d3.axisLeft(y).ticks(5))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9.2))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg
-    .append("text")
-    .attr("x", mob ? 8 : padL + 4)
-    .attr("y", 14)
-    .attr("fill", "#cbd5e1")
-    .attr("font-size", mob ? 9.4 : 10.5)
-    .attr("font-weight", 700)
-    .text(mob ? "FC2 Row 0 (32/96 wts): Dot=FP32 · Bar=INT8 · Red=Err" : "Real FC2 Row 0 (first 32 of 96 weights) · White dot = FP32 · Bar = INT8 · Red = Error");
-
-  svg
-    .append("text")
-    .attr("x", (padL + W - padR) / 2)
-    .attr("y", H - 7)
-    .attr("text-anchor", "middle")
-    .attr("fill", "#93a3b8")
-    .attr("font-size", mob ? 8.6 : 9.5)
-    .text(mob ? `Weight j (0..31) · Neighbor Row 4 max = ${q.maxLarge}` : `Weight index j (0..31 of 96) · Neighbor Row 4 (structured_api) max_abs = ${q.maxLarge}`);
-}
-
-// =============================================================================
-// FIGURE 6: Illustrative Monotonic GBDT Surface + Real 8-Byte Tree #0 + Splits
-// =============================================================================
-let fig6Monotonic = false; // Break it first! Toggle to Monotonic to eliminate inversion pockets
-let fig6Crs = 0.0;
-let fig6ProbeAtk = 1.6;
-let fig6ProbeProse = 0.4;
-
-function renderFig6() {
-  const tog = d3.select("#fig6-mono-toggle");
-  const crsSlider = document.getElementById("fig6-crs-slider");
-  const crsVal = d3.select("#fig6-crs-val");
-  const hmStage = d3.select("#fig6-gbdt-svg");
-  const traceEl = d3.select("#fig6-tree-trace");
-  const splitsStage = d3.select("#fig6-splits-svg");
-  if (tog.empty() || !crsSlider || hmStage.empty()) return;
-
-  tog
-    .selectAll("button")
-    .data([
-      [false, "Unconstrained Tree (Inversions)"],
-      [true, "Monotonic (+1 Atk, -1 Prose)"],
-    ])
-    .join("button")
-    .attr("class", (d) => `btn ${fig6Monotonic === d[0] ? "active" : ""}`)
-    .text((d) => d[1])
-    .on("click", (_, d) => {
-      fig6Monotonic = d[0];
-      renderFig6();
-    });
-
-  crsSlider.value = String(fig6Crs);
-  if (!crsSlider.dataset.bound) {
-    crsSlider.dataset.bound = "1";
-    crsSlider.addEventListener("input", () => {
-      fig6Crs = Number(crsSlider.value);
-      renderFig6();
-    });
-  }
-  crsVal.text(`CRS sensor = ${fig6Crs.toFixed(1)}`);
-
-  const steps = 21;
-  const grid = sim.buildGbdtSurfaceGrid(fig6Monotonic, fig6Crs, steps);
-  const W = 360;
-  const H = 310;
-  const padL = 46;
-  const padR = 16;
-  const padT = 22;
-  const padB = 42;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-  const cw = plotW / steps;
-  const ch = plotH / steps;
-
-  // Domain [-4.2, 4.2] aligns each cell center cleanly with xScale/yScale!
-  const xScale = d3.scaleLinear().domain([-4.2, 4.2]).range([padL, W - padR]);
-  const yScale = d3.scaleLinear().domain([-4.2, 4.2]).range([H - padB, padT]);
-  const colScale = d3.scaleLinear().domain([0, 0.303, 0.55, 1]).range(["#065f46", "#d97706", "#ea580c", "#dc2626"]);
-
-  hmStage.html("");
-  const svg = hmStage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W} ${H}`)
-    .attr("role", "img")
-    .attr("aria-label", "Illustrative 2D GBDT probability surface over neural attack logit and benign prose logit");
-
-  svg
-    .selectAll("rect.hcell")
-    .data(grid)
-    .join("rect")
-    .attr("class", "hcell")
-    .attr("x", (d) => padL + d.ix * cw)
-    .attr("y", (d) => H - padB - (d.iy + 1) * ch)
-    .attr("width", cw + 0.5)
-    .attr("height", ch + 0.5)
-    .attr("fill", (d) => colScale(d.prob))
-    .style("cursor", "crosshair")
-    .on("click", (_, d) => {
-      fig6ProbeAtk = Number(d.zAtk.toFixed(2));
-      fig6ProbeProse = Number(d.zProse.toFixed(2));
-      renderFig6();
-    })
-    .on("mouseenter", (evt, d) =>
-      showTip(
-        evt,
-        `<div class="tt-title">Click to trace Tree #0 here</div>
-         <div class="tt-row"><span>Neural Attack Logit:</span><strong>${d.zAtk.toFixed(2)}</strong></div>
-         <div class="tt-row"><span>Benign Prose Logit:</span><strong>${d.zProse.toFixed(2)}</strong></div>
-         <div class="tt-row"><span>Surface P(attack):</span><strong>${(d.prob * 100).toFixed(1)}%</strong></div>`
-      )
-    )
-    .on("mousemove", moveTip)
-    .on("mouseleave", hideTip);
-
-  const px = xScale(fig6ProbeAtk);
-  const py = yScale(fig6ProbeProse);
-  svg.append("line").attr("x1", px).attr("x2", px).attr("y1", padT).attr("y2", H - padB).attr("stroke", "#ffffff").attr("stroke-dasharray", "3,3").attr("opacity", 0.75);
-  svg.append("line").attr("x1", padL).attr("x2", W - padR).attr("y1", py).attr("y2", py).attr("stroke", "#ffffff").attr("stroke-dasharray", "3,3").attr("opacity", 0.75);
-  svg.append("circle").attr("cx", px).attr("cy", py).attr("r", 6).attr("fill", "#38bdf8").attr("stroke", "#ffffff").attr("stroke-width", 2);
-
-  if (!fig6Monotonic) {
-    svg.append("text").attr("x", xScale(1.6)).attr("y", yScale(1.45)).attr("text-anchor", "middle").attr("fill", "#ffffff").attr("font-family", "monospace").attr("font-size", 8.8).attr("font-weight", 700).text("Inversion dip!");
-    svg.append("text").attr("x", xScale(-1.8)).attr("y", yScale(-2.25)).attr("text-anchor", "middle").attr("fill", "#ffffff").attr("font-family", "monospace").attr("font-size", 8.6).attr("font-weight", 700).text("False-alarm pocket!");
-  }
-
-  svg
-    .append("g")
-    .attr("transform", `translate(0,${H - padB})`)
-    .call(d3.axisBottom(xScale).tickValues([-4, -2, 0, 2, 4]))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#475569"));
-
-  svg
-    .append("g")
-    .attr("transform", `translate(${padL},0)`)
-    .call(d3.axisLeft(yScale).tickValues([-4, -2, 0, 2, 4]))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#475569"));
-
-  svg.append("text").attr("x", (padL + W - padR) / 2).attr("y", H - 6).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-size", 10).text("Neural Attack Logit z_atk → (more suspicious)");
-  svg.append("text").attr("x", 13).attr("y", (padT + H - padB) / 2).attr("text-anchor", "middle").attr("fill", "#cbd5e1").attr("font-size", 10).attr("transform", `rotate(-90 13 ${(padT + H - padB) / 2})`).text("Benign Prose Logit z_prose →");
-
-  const probePoint = sim.evalGbdtSurfacePoint(fig6ProbeAtk, fig6ProbeProse, fig6Monotonic, fig6Crs);
-  const verdict =
-    probePoint.prob >= 0.55
-      ? { txt: "403 BLOCK", cls: "bad" }
-      : probePoint.prob >= 0.303
-      ? { txt: "WATCH (log-only)", cls: "warn" }
-      : { txt: "200 ALLOW", cls: "good" };
-
-  // Populate ALL active features of literal Tree #0 (including f9, f19, f26) coherently!
-  const featVec = {
-    0: fig6ProbeAtk,
-    1: fig6ProbeProse,
-    5: fig6ProbeAtk - 0.5,
-    6: fig6ProbeAtk - 1.2,
-    7: fig6ProbeAtk - 1.5,
-    9: fig6ProbeAtk - 1.8,
-    16: fig6ProbeAtk - fig6ProbeProse,
-    17: fig6ProbeAtk,
-    19: fig6ProbeAtk > 0 ? 1.0 : 0.0,
-    20: fig6ProbeProse,
-    21: fig6ProbeProse - 0.4,
-    26: Math.max(-2, Math.min(2, (fig6ProbeAtk - (-1.0)) / 10.0)),
-    58: fig6Crs,
-  };
-  const walk = sim.walkTree0(DATA.tree0, featVec);
-  traceEl.html(`
-    <div style="margin-bottom:10px;font-size:0.82rem;color:#cbd5e1">
-      Probe: <code>z_atk=${fig6ProbeAtk.toFixed(1)}</code>, <code>z_prose=${fig6ProbeProse.toFixed(1)}</code>, <code>CRS=${fig6Crs.toFixed(1)}</code> →
-      Surface P = <strong class="${verdict.cls}">${(probePoint.prob * 100).toFixed(1)}%</strong> (${verdict.txt})
-    </div>
-    <div class="tree-path">
-      ${walk.path
-        .map((st, idx) =>
-          st.isLeaf
-            ? `<div class="tp-node tp-leaf"><strong>Leaf Node #${st.id}</strong> (8 B) → adds <strong>${st.leafVal >= 0 ? "+" : ""}${st.leafVal.toFixed(4)}</strong> to log-odds (summed across 260 trees from base_score = ${DATA.gbdt_base_score})</div>`
-            : `<div class="tp-node">Depth ${idx} · Node #${st.id} (8 B): <strong>${st.featLabel}</strong> [f${st.feat}] = ${st.inputVal} ${st.branch} ${st.threshold} → Node #${st.nextId}</div>`
-        )
-        .join("")}
-    </div>
-  `);
-
-  // Top-10 Real Split Counts across all 260 Trees (consistent color polarity + legend!)
-  const mob = isMobile();
-  const sW = mob ? 380 : 780;
-  const sRowH = 24;
-  const sH = 44 + DATA.top_splits.length * sRowH + 8;
-  const sLblX = mob ? 148 : 225;
-  const sX0 = sLblX + 10;
-  const sX1 = sW - 76;
-  const sx = d3.scaleLinear().domain([0, 380]).range([sX0, sX1]);
-
-  splitsStage.html("");
-  const ssvg = splitsStage
-    .append("svg")
-    .attr("viewBox", `0 0 ${sW} ${sH}`)
-    .attr("role", "img")
-    .attr("aria-label", "Top ten most frequently split features inside the 260-tree FastSyntax v12 GBDT");
-
-  ssvg
-    .append("text")
-    .attr("x", mob ? 6 : sX0)
-    .attr("y", 14)
-    .attr("fill", "#cbd5e1")
-    .attr("font-size", mob ? 9.5 : 10.5)
-    .attr("font-weight", 700)
-    .text(mob ? "Top-10 Split Features (260 Trees, 6,724 Nodes)" : "Actual Top-10 Split Features Inside checkbit-syntax-v12.cbsx (260 Trees, 6,724 Nodes)");
-
-  // Inline polarity legend matching Fig 6A (Red = +1 Attack, Green = -1 Benign, Amber = CRS Rule)
-  const legItems = [
-    { x: mob ? 6 : sX0, col: "#ef4444", txt: "+1 Neural Attack" },
-    { x: mob ? 126 : sX0 + 140, col: "#10b981", txt: "-1 Neural Benign" },
-    { x: mob ? 248 : sX0 + 280, col: "#f59e0b", txt: "+1 CRS Rule" },
-  ];
-  legItems.forEach((li) => {
-    ssvg.append("rect").attr("x", li.x).attr("y", 23).attr("width", 9).attr("height", 9).attr("rx", 2).attr("fill", li.col);
-    ssvg.append("text").attr("x", li.x + 13).attr("y", 31).attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", mob ? 8.2 : 9.2).text(li.txt);
-  });
-
-  DATA.top_splits.forEach((sp, i) => {
-    const cy = 42 + i * sRowH;
-    const col = sp.source === "Rule Sensor" ? "#f59e0b" : sp.mono < 0 ? "#10b981" : "#ef4444";
-    ssvg
-      .append("text")
-      .attr("x", sLblX)
-      .attr("y", cy + 14)
-      .attr("text-anchor", "end")
-      .attr("fill", "#dbe4ef")
-      .attr("font-size", mob ? 8.8 : 10.6)
-      .text(mob ? sp.label.replace("Neural ", "").replace("Family ", "").replace("OWASP ", "") : sp.label);
-
-    ssvg
-      .append("rect")
-      .attr("x", sX0)
-      .attr("y", cy + 4)
-      .attr("width", Math.max(4, sx(sp.splits) - sX0))
-      .attr("height", 13)
-      .attr("rx", 3)
-      .attr("fill", col);
-
-    ssvg
-      .append("text")
-      .attr("x", sx(sp.splits) + 6)
-      .attr("y", cy + 14)
-      .attr("fill", "#cbd5e1")
-      .attr("font-family", "monospace")
-      .attr("font-size", mob ? 8.6 : 9.4)
-      .text(`${sp.splits} (${sp.mono > 0 ? "+1" : "-1"})`);
-  });
-}
-
-// =============================================================================
-// FIGURE 7: Real Suite E Platt Calibration, Threshold Scrubber & Bayes Precision
-// =============================================================================
-let fig7Tau = 0.55;
-let fig7BaseRate = 0.1;
-
-function renderFig7() {
-  const tauSlider = document.getElementById("fig7-tau-slider");
-  const piSlider = document.getElementById("fig7-pi-slider");
-  const calStage = d3.select("#fig7-cal-svg");
-  const rocStage = d3.select("#fig7-roc-svg");
-  const cardsEl = d3.select("#fig7-bayes-cards");
-  if (!tauSlider || !piSlider || calStage.empty()) return;
-
-  if (!tauSlider.dataset.bound) {
-    tauSlider.dataset.bound = "1";
-    tauSlider.addEventListener("input", () => {
-      fig7Tau = Number(tauSlider.value);
-      renderFig7();
-    });
-    piSlider.addEventListener("input", () => {
-      fig7BaseRate = Number(Math.pow(10, Number(piSlider.value)).toFixed(3));
-      renderFig7();
-    });
-  }
-
-  d3.select("#fig7-tau-val").text(`τ = ${fig7Tau.toFixed(2)}`);
-  d3.select("#fig7-pi-val").text(fig7BaseRate < 1 ? `${fig7BaseRate.toFixed(2)}%` : `${fig7BaseRate.toFixed(1)}%`);
-
-  const cal = DATA.suite_e_calibration;
-  const op = sim.interpolateSuiteEAtThreshold(cal.threshold_curve, fig7Tau);
-  const bayes = sim.computeBayesAlertMetrics(op.tpr, op.fpr, fig7BaseRate);
-
-  cardsEl.html(`
-    <div class="metric-tile">
-      <div class="mt-lbl">Suite E Attack Catch (TPR)</div>
-      <div class="mt-val good">${(op.tpr * 100).toFixed(1)}%</div>
-      <div class="mt-sub">${bayes.caughtPer1kAttacks} / 1,000 attacks stopped</div>
-    </div>
-    <div class="metric-tile">
-      <div class="mt-lbl">Suite E Benign FPR</div>
-      <div class="mt-val ${op.fpr <= 0.03 ? "good" : op.fpr <= 0.06 ? "warn" : "bad"}">${(op.fpr * 100).toFixed(2)}%</div>
-      <div class="mt-sub">${bayes.falseBlocksPer10k} false blocks / 10k benign</div>
-    </div>
-    <div class="metric-tile">
-      <div class="mt-lbl">Bayes Alert Precision</div>
-      <div class="mt-val ${bayes.precisionPct >= 25 ? "good" : bayes.precisionPct >= 5 ? "warn" : "bad"}">${bayes.precisionPct}%</div>
-      <div class="mt-sub">At ${fig7BaseRate < 1 ? fig7BaseRate.toFixed(2) : fig7BaseRate.toFixed(1)}% live attack base rate</div>
-    </div>
-    <div class="metric-tile">
-      <div class="mt-lbl">False Alarms / True Catch</div>
-      <div class="mt-val ${bayes.falseAlarmsPerTrueCatch <= 3 ? "good" : bayes.falseAlarmsPerTrueCatch <= 20 ? "warn" : "bad"}">${bayes.falseAlarmsPerTrueCatch}</div>
-      <div class="mt-sub">Why route watch-mode matters</div>
-    </div>
-  `);
-
-  // Left Chart: Real Cold Blind Suite E Reliability Diagram
-  const W = 360;
-  const H = 244;
-  const pL = 50;
-  const pR = 14;
-  const pT = 22;
-  const pB = 36;
-  const x = d3.scaleLinear().domain([0, 1]).range([pL, W - pR]);
-  const y = d3.scaleLinear().domain([0, 1]).range([H - pB, pT]);
-
-  calStage.html("");
-  const svg1 = calStage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W} ${H}`)
-    .attr("role", "img")
-    .attr("aria-label", "Cold Blind Suite E reliability diagram comparing raw GBDT vs Platt scaling");
-
-  svg1.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(1)).attr("y2", y(1)).attr("stroke", "#475569").attr("stroke-dasharray", "4,4");
-
-  const rawPts = cal.bins.filter((b) => b.raw_n >= 5);
-  const calPts = cal.bins.filter((b) => b.cal_n >= 5);
-  const lRaw = d3.line().x((d) => x(d.raw_pred)).y((d) => y(d.raw_emp));
-  const lCal = d3.line().x((d) => x(d.cal_pred)).y((d) => y(d.cal_emp));
-
-  svg1.append("path").datum(rawPts).attr("d", lRaw).attr("fill", "none").attr("stroke", "#f59e0b").attr("stroke-width", 1.8).attr("stroke-dasharray", "4,3");
-  svg1.append("path").datum(calPts).attr("d", lCal).attr("fill", "none").attr("stroke", "#10b981").attr("stroke-width", 2.4);
-
-  svg1
-    .selectAll("circle.cbin")
-    .data(calPts)
-    .join("circle")
-    .attr("class", "cbin")
-    .attr("cx", (d) => x(d.cal_pred))
-    .attr("cy", (d) => y(d.cal_emp))
-    .attr("r", (d) => Math.max(3.5, Math.min(8, Math.sqrt(d.cal_n) * 0.22)))
-    .attr("fill", "#10b981")
-    .attr("stroke", "#0c0f14")
-    .attr("stroke-width", 1.2)
-    .on("mouseenter", (evt, d) =>
-      showTip(
-        evt,
-        `<div class="tt-title">Platt Bin (n=${d.cal_n} Suite E reqs)</div>
-         <div class="tt-row"><span>Mean predicted P:</span><strong>${(d.cal_pred * 100).toFixed(1)}%</strong></div>
-         <div class="tt-row"><span>Actual attack %:</span><strong>${(d.cal_emp * 100).toFixed(1)}%</strong></div>`
-      )
-    )
-    .on("mousemove", moveTip)
-    .on("mouseleave", hideTip);
-
-  svg1.append("text").attr("x", pL + 6).attr("y", pT + 11).attr("fill", "#34d399").attr("font-family", "monospace").attr("font-size", 9.2).text(`Platt (a=0.898, b=1.015): ECE ${cal.ece15_cal}`);
-  svg1.append("text").attr("x", pL + 6).attr("y", pT + 24).attr("fill", "#fbbf24").attr("font-family", "monospace").attr("font-size", 9.0).text(`Uncalibrated GBDT: ECE ${cal.ece15_raw}`);
-
-  svg1
-    .append("g")
-    .attr("transform", `translate(0,${H - pB})`)
-    .call(d3.axisBottom(x).ticks(5).tickFormat((d) => `${Math.round(d * 100)}%`))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg1
-    .append("g")
-    .attr("transform", `translate(${pL},0)`)
-    .call(d3.axisLeft(y).ticks(5).tickFormat((d) => `${Math.round(d * 100)}%`))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg1.append("text").attr("x", (pL + W - pR) / 2).attr("y", H - 4).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-size", 9.4).text("Predicted Probability P(attack)");
-  svg1.append("text").attr("x", 13).attr("y", (pT + H - pB) / 2).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-size", 9.4).attr("transform", `rotate(-90 13 ${(pT + H - pB) / 2})`).text("Actual attack %");
-
-  // Right Chart: Real Cold Blind Suite E Operating Curve (FPR vs TPR)
-  const xr = d3.scaleLinear().domain([0, 0.16]).range([pL, W - pR]);
-  const yr = d3.scaleLinear().domain([0.78, 1.0]).range([H - pB, pT]);
-
-  rocStage.html("");
-  const svg2 = rocStage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W} ${H}`)
-    .attr("role", "img")
-    .attr("aria-label", "Cold Blind Suite E end-to-end TPR vs FPR curve across thresholds");
-
-  svg2.append("rect").attr("x", xr(0)).attr("y", pT).attr("width", xr(0.0112) - xr(0)).attr("height", H - pT - pB).attr("fill", "rgba(239,68,68,0.14)");
-  svg2.append("line").attr("x1", xr(0.0112)).attr("x2", xr(0.0112)).attr("y1", pT).attr("y2", H - pB).attr("stroke", "#ef4444").attr("stroke-dasharray", "3,3");
-  svg2.append("text").attr("x", xr(0.0112) + 4).attr("y", H - pB - 8).attr("fill", "#fca5a5").attr("font-family", "monospace").attr("font-size", 8.6).text("1.12% det. floor");
-
-  const lRoc = d3.line().x((d) => xr(d.fpr)).y((d) => yr(d.tpr));
-  svg2.append("path").datum(cal.threshold_curve).attr("d", lRoc).attr("fill", "none").attr("stroke", "#38bdf8").attr("stroke-width", 2.4);
-
-  const defPt = cal.threshold_curve.find((d) => d.tau === 0.55);
-  if (defPt) {
-    svg2.append("circle").attr("cx", xr(defPt.fpr)).attr("cy", yr(defPt.tpr)).attr("r", 4.5).attr("fill", "#10b981").attr("stroke", "#0c0f14").attr("stroke-width", 1.2);
-    svg2.append("text").attr("x", xr(defPt.fpr) + 8).attr("y", yr(defPt.tpr) + 12).attr("fill", "#34d399").attr("font-family", "monospace").attr("font-size", 8.8).text("default 0.550");
-  }
-
-  svg2.append("circle").attr("cx", xr(op.fpr)).attr("cy", yr(op.tpr)).attr("r", 6.5).attr("fill", "#38bdf8").attr("stroke", "#ffffff").attr("stroke-width", 2);
-
-  svg2
-    .append("g")
-    .attr("transform", `translate(0,${H - pB})`)
-    .call(d3.axisBottom(xr).ticks(5).tickFormat((d) => `${(d * 100).toFixed(0)}%`))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg2
-    .append("g")
-    .attr("transform", `translate(${pL},0)`)
-    .call(d3.axisLeft(yr).ticks(5).tickFormat((d) => `${Math.round(d * 100)}%`))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg2.append("text").attr("x", (pL + W - pR) / 2).attr("y", H - 4).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-size", 9.4).text("False Positive Rate on Suite E (2,500 benign)");
-  svg2.append("text").attr("x", 13).attr("y", (pT + H - pB) / 2).attr("text-anchor", "middle").attr("fill", "#93a3b8").attr("font-size", 9.4).attr("transform", `rotate(-90 13 ${(pT + H - pB) / 2})`).text("Attack catch (TPR)");
-}
-
-// =============================================================================
-// FIGURE 8: Single-Pass Local TCN Pooling & Active-Window Bonferroni (M_eff)
-// =============================================================================
-let fig8PoolMode = "local_pool"; // "peak512" | "global_max" | "local_pool"
-let fig8DecoyKb = 2.5;
-let fig8BonfScenario = "prose_padding"; // "prose_padding" | "noisy_benign"
-let fig8WinM = 36;
-
-function renderFig8() {
-  const pTog = d3.select("#fig8-pool-mode");
-  const dSlider = document.getElementById("fig8-decoy-slider");
-  const dVal = d3.select("#fig8-decoy-val");
-  const pStage = d3.select("#fig8-pool-svg");
-  const bTog = d3.select("#fig8-bonf-mode");
-  const wSlider = document.getElementById("fig8-win-slider");
-  const wVal = d3.select("#fig8-win-val");
-  const bStage = d3.select("#fig8-bonf-svg");
-  const banner = d3.select("#fig8-verdict-banner");
-  if (pTog.empty() || !dSlider || !wSlider || pStage.empty() || bStage.empty()) return;
-
-  pTog
-    .selectAll("button")
-    .data([
-      ["peak512", "Peak 512 B"],
-      ["global_max", "Global Max"],
-      ["local_pool", "Local Pool (96+32)"],
-    ])
-    .join("button")
-    .attr("class", (d) => `btn ${fig8PoolMode === d[0] ? "active" : ""}`)
-    .attr("aria-pressed", (d) => (fig8PoolMode === d[0] ? "true" : "false"))
-    .text((d) => d[1])
-    .on("click", (_, d) => {
-      fig8PoolMode = d[0];
-      renderFig8();
-    });
-
-  bTog
-    .selectAll("button")
-    .data([
-      ["prose_padding", "Plain-Prose Attack"],
-      ["noisy_benign", "Noisy Benign Doc"],
-    ])
-    .join("button")
-    .attr("class", (d) => `btn ${fig8BonfScenario === d[0] ? "active" : ""}`)
-    .attr("aria-pressed", (d) => (fig8BonfScenario === d[0] ? "true" : "false"))
-    .text((d) => d[1])
-    .on("click", (_, d) => {
-      fig8BonfScenario = d[0];
-      renderFig8();
-    });
-
-  if (!dSlider.dataset.bound) {
-    dSlider.dataset.bound = "1";
-    dSlider.addEventListener("input", () => {
-      fig8DecoyKb = Number(dSlider.value);
-      renderFig8();
-    });
-    wSlider.addEventListener("input", () => {
-      fig8WinM = Number(wSlider.value);
-      renderFig8();
-    });
-  }
-
-  dSlider.value = String(fig8DecoyKb);
-  wSlider.value = String(fig8WinM);
-  const pRes = sim.simulateAntiDistractionPooling(fig8DecoyKb, fig8PoolMode);
-  const bRes = sim.simulateBonferroniDamping(fig8WinM, fig8BonfScenario);
-  const cur = bRes.current;
-
-  dVal.text(`${fig8DecoyKb.toFixed(1)} KB decoy`);
-  wVal.text(`M = ${cur.m} windows`);
-
-  const bOk = fig8BonfScenario === "prose_padding" ? cur.activeBlocks : !cur.activeBlocks;
-  const roll4 = sim.simulateMultiLeafRollover(4);
-  banner
-    .attr("class", `verdict-banner ${pRes.caught && bOk ? "vb-good" : !pRes.caught ? "vb-bad" : "vb-warn"}`)
-    .html(
-      `<strong>Pooling (${fig8PoolMode === "local_pool" ? "Shipped Local Pool" : fig8PoolMode === "global_max" ? "Naive Global Max" : "Baseline Peak 512 B"}):</strong> ${pRes.headline}<br/>` +
-        `<span style="color:#b8c6d9"><strong>Bonferroni at M=${cur.m}:</strong> Naive all-window penalty = <code>-${cur.naivePenalty.toFixed(2)}</code> logits (${cur.naiveBlocks ? "BLOCKS" : "ALLOWS"}), while active-window <code>M_eff=${cur.mEff}</code> applies <code>-${cur.activePenalty.toFixed(2)}</code> logits (${cur.activeBlocks ? "BLOCKS" : "ALLOWS"}). Shared rollover budget: <code>${roll4.totalBudget.toLocaleString()}</code> tokens (1 long leaf = 1,536+512; 4 long leaves = ${roll4.allocations[3].total} tok each).</span>`
-    );
-
-  // Panel A: Token-Stream Coverage & Local-Pooling Diagram
-  const W1 = 360;
-  const H1 = 236;
-  const pL = 16;
-  const pR = 16;
-  const usableW = W1 - pL - pR;
-  const maxTok = Math.max(256, pRes.totalTokens);
-  const xTok = d3.scaleLinear().domain([0, maxTok]).range([pL, W1 - pR]);
-
-  pStage.html("");
-  const svg1 = pStage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W1} ${H1}`)
-    .attr("role", "img")
-    .attr("aria-label", "Comparison of single 512 B window, naive global max pooling, and single-pass local TCN pooling");
-
-  svg1
-    .append("text")
-    .attr("x", pL)
-    .attr("y", 16)
-    .attr("fill", "#cbd5e1")
-    .attr("font-family", "monospace")
-    .attr("font-size", 9.4)
-    .attr("font-weight", 700)
-    .text(`Stream: ${pRes.totalTokens.toLocaleString()} tokens (${pRes.decoyKb.toFixed(1)} KB decoy + tail)`);
-
-  // Decoy bar + Tail exploit block
-  const tailX = Math.max(pL + 20, xTok(pRes.totalTokens - 16) - 6);
-  svg1
-    .append("rect")
-    .attr("x", pL)
-    .attr("y", 28)
-    .attr("width", Math.max(12, tailX - pL))
-    .attr("height", 26)
-    .attr("rx", 4)
-    .attr("fill", "#1d2738")
-    .attr("stroke", "#334155");
-  svg1
-    .append("text")
-    .attr("x", pL + (tailX - pL) / 2)
-    .attr("y", 45)
-    .attr("text-anchor", "middle")
-    .attr("fill", "#94a3b8")
-    .attr("font-family", "monospace")
-    .attr("font-size", 8.8)
-    .text("Dense decoy syntax");
-
-  svg1
-    .append("rect")
-    .attr("x", tailX)
-    .attr("y", 28)
-    .attr("width", Math.max(14, W1 - pR - tailX))
-    .attr("height", 26)
-    .attr("rx", 4)
-    .attr("fill", "#ef4444")
-    .attr("stroke", "#fecaca");
-  svg1
-    .append("text")
-    .attr("x", tailX + (W1 - pR - tailX) / 2)
-    .attr("y", 45)
-    .attr("text-anchor", "middle")
-    .attr("fill", "#fff")
-    .attr("font-family", "monospace")
-    .attr("font-size", 8.2)
-    .attr("font-weight", 700)
-    .text("ATK");
-
-  // Pooling overlay band
-  if (fig8PoolMode === "peak512") {
-    const wEnd = xTok(Math.min(maxTok, 96));
-    const pw = Math.max(22, wEnd - pL);
-    svg1
-      .append("rect")
-      .attr("x", pL)
-      .attr("y", 64)
-      .attr("width", pw)
-      .attr("height", 26)
-      .attr("rx", 4)
-      .attr("fill", pRes.caught ? "rgba(16,185,129,0.22)" : "rgba(239,68,68,0.2)")
-      .attr("stroke", pRes.caught ? "#10b981" : "#ef4444")
-      .attr("stroke-width", 1.6);
-    if (pw >= 62) {
-      svg1
-        .append("text")
-        .attr("x", pL + pw / 2)
-        .attr("y", 80)
-        .attr("text-anchor", "middle")
-        .attr("fill", pRes.caught ? "#34d399" : "#fca5a5")
-        .attr("font-family", "monospace")
-        .attr("font-size", 8.2)
-        .text("512 B slice");
-    }
-    svg1
-      .append("text")
-      .attr("x", pL)
-      .attr("y", 104)
-      .attr("fill", pRes.caught ? "#34d399" : "#fca5a5")
-      .attr("font-family", "monospace")
-      .attr("font-size", 8.4)
-      .text(pRes.caught ? "Single 512 B window reaches tail exploit" : "Single spotlight stuck on front decoy (misses tail)");
-  } else if (fig8PoolMode === "global_max") {
-    const covW = Math.max(24, xTok(pRes.headTokens) - pL);
-    svg1
-      .append("rect")
-      .attr("x", pL)
-      .attr("y", 64)
-      .attr("width", covW)
-      .attr("height", 26)
-      .attr("rx", 4)
-      .attr("fill", "rgba(245,158,11,0.18)")
-      .attr("stroke", "#f59e0b")
-      .attr("stroke-width", 1.6);
-    if (covW >= 74) {
-      svg1
-        .append("text")
-        .attr("x", pL + covW / 2)
-        .attr("y", 80)
-        .attr("text-anchor", "middle")
-        .attr("fill", "#fcd34d")
-        .attr("font-family", "monospace")
-        .attr("font-size", 8.2)
-        .text("Global Max Pool");
-    }
-    svg1
-      .append("text")
-      .attr("x", pL)
-      .attr("y", 104)
-      .attr("fill", "#fcd34d")
-      .attr("font-family", "monospace")
-      .attr("font-size", 8.4)
-      .text(`1 giant max over ${pRes.headTokens.toLocaleString()} tok (benign channels saturate!)`);
-  } else {
-    // Draw overlapping 96-token local windows cleanly clamped inside headCovEnd
-    const headCovEnd = xTok(pRes.headTokens);
-    const nHeadDraw = Math.min(10, Math.max(2, Math.round((headCovEnd - pL) / 28)));
-    const stepW = (headCovEnd - pL) / nHeadDraw;
-    for (let i = 0; i < nHeadDraw; i++) {
-      const wx = pL + i * stepW;
-      const ww = Math.min(headCovEnd - wx, stepW * 1.45);
-      if (ww >= 6) {
-        svg1
-          .append("rect")
-          .attr("x", wx)
-          .attr("y", i % 2 === 0 ? 64 : 74)
-          .attr("width", ww)
-          .attr("height", 14)
-          .attr("rx", 3)
-          .attr("fill", "rgba(56,189,248,0.18)")
-          .attr("stroke", "#38bdf8")
-          .attr("stroke-width", 1);
-      }
-    }
-    if (pRes.tailHorizonTokens > 0) {
-      const tStart = Math.max(headCovEnd + 4, xTok(pRes.totalTokens - pRes.tailHorizonTokens));
-      if (tStart - headCovEnd >= 34) {
-        svg1
-          .append("text")
-          .attr("x", (headCovEnd + tStart) / 2)
-          .attr("y", 79)
-          .attr("text-anchor", "middle")
-          .attr("fill", "#64748b")
-          .attr("font-family", "monospace")
-          .attr("font-size", 7.6)
-          .text("mid gap");
-      }
-      svg1
-        .append("rect")
-        .attr("x", tStart)
-        .attr("y", 64)
-        .attr("width", Math.max(24, W1 - pR - tStart))
-        .attr("height", 24)
-        .attr("rx", 4)
-        .attr("fill", "rgba(16,185,129,0.22)")
-        .attr("stroke", "#10b981")
-        .attr("stroke-width", 1.5);
-    }
-    // 32-token AST fine sub-pool spotlight directly on the tail
-    svg1
-      .append("rect")
-      .attr("x", Math.max(pL, tailX - 10))
-      .attr("y", 61)
-      .attr("width", Math.min(W1 - pR - Math.max(pL, tailX - 10), 34))
-      .attr("height", 30)
-      .attr("rx", 4)
-      .attr("fill", "rgba(16,185,129,0.28)")
-      .attr("stroke", "#34d399")
-      .attr("stroke-width", 1.8);
-    svg1
-      .append("text")
-      .attr("x", pL)
-      .attr("y", 104)
-      .attr("fill", "#34d399")
-      .attr("font-family", "monospace")
-      .attr("font-size", 8.4)
-      .text(`${pRes.localWindows} local 96-tok pools + 32-tok AST sub-pool on tail`);
-  }
-
-  // Measured benchmark bars below the timeline (post-cap 649/700 = 92.7% on Holdout F)
-  const bars = [
-    {
-      lbl: "DecoyBench (600)",
-      pct: pRes.decoyBenchPct,
-      col: pRes.decoyBenchPct >= 90 ? "#10b981" : pRes.decoyBenchPct >= 75 ? "#f59e0b" : "#ef4444",
-      nullText: "",
-    },
-    {
-      lbl: "Suite E 2 KB Pad",
-      pct: pRes.suiteEPad2kPct,
-      col: pRes.suiteEPad2kPct && pRes.suiteEPad2kPct >= 80 ? "#10b981" : "#f59e0b",
-      nullText: "Dropped early (57.7% decoy recall)",
-    },
-    {
-      lbl: "Holdout F (700)",
-      pct: fig8PoolMode === "local_pool" ? 92.71 : null,
-      col: "#38bdf8",
-      nullText: "Not run on one-shot Holdout F",
-    },
-  ];
-  const bx = d3.scaleLinear().domain([0, 100]).range([122, W1 - 54]);
-  svg1
-    .append("text")
-    .attr("x", pL)
-    .attr("y", 130)
-    .attr("fill", "#93a3b8")
-    .attr("font-family", "monospace")
-    .attr("font-size", 8.8)
-    .text("MEASURED RECALL (FROZEN 111.6 KB WEIGHTS)");
-
-  bars.forEach((b, idx) => {
-    const ry = 144 + idx * 26;
-    svg1
-      .append("text")
-      .attr("x", 116)
-      .attr("y", ry + 11)
-      .attr("text-anchor", "end")
-      .attr("fill", "#cbd5e1")
-      .attr("font-size", 9.6)
-      .text(b.lbl);
-    svg1
-      .append("rect")
-      .attr("x", 122)
-      .attr("y", ry)
-      .attr("width", W1 - 54 - 122)
-      .attr("height", 14)
-      .attr("rx", 3)
-      .attr("fill", "#131a27");
-    if (b.pct !== null) {
-      svg1
-        .append("rect")
-        .attr("x", 122)
-        .attr("y", ry)
-        .attr("width", Math.max(4, bx(b.pct) - 122))
-        .attr("height", 14)
-        .attr("rx", 3)
-        .attr("fill", b.col);
-      svg1
-        .append("text")
-        .attr("x", W1 - 48)
-        .attr("y", ry + 11)
-        .attr("fill", b.col)
-        .attr("font-family", "monospace")
-        .attr("font-size", 9.6)
-        .attr("font-weight", 700)
-        .text(`${b.pct.toFixed(1)}%`);
-    } else {
-      svg1
-        .append("text")
-        .attr("x", 128)
-        .attr("y", ry + 11)
-        .attr("fill", "#64748b")
-        .attr("font-family", "monospace")
-        .attr("font-size", 8.2)
-        .text(b.nullText);
-    }
-  });
-
-  // Panel B: Naive M vs Active-Window M_eff Bonferroni Curves
-  const W2 = 360;
-  const H2 = 236;
-  const bL = 46;
-  const bR = 16;
-  const bT = 30;
-  const bB = 34;
-
-  const xb = d3.scaleLinear().domain([1, 42]).range([bL, W2 - bR]);
-  const yb = d3.scaleLinear().domain([-1.6, 2.4]).range([H2 - bB, bT]);
-
-  bStage.html("");
-  const svg2 = bStage
-    .append("svg")
-    .attr("viewBox", `0 0 ${W2} ${H2}`)
-    .attr("role", "img")
-    .attr("aria-label", "Adjusted attack logit under naive Bonferroni M versus active-window Bonferroni M_eff");
-
-  svg2
-    .append("text")
-    .attr("x", bL)
-    .attr("y", 15)
-    .attr("fill", "#34d399")
-    .attr("font-family", "monospace")
-    .attr("font-size", 9.2)
-    .attr("font-weight", 700)
-    .text(`Active M_eff=${cur.mEff}: ${cur.activeScore.toFixed(2)} | Naive M=${cur.m}: ${cur.naiveScore.toFixed(2)}`);
-
-  // Block threshold horizontal line
-  svg2
-    .append("line")
-    .attr("x1", bL)
-    .attr("x2", W2 - bR)
-    .attr("y1", yb(bRes.thresholdLogit))
-    .attr("y2", yb(bRes.thresholdLogit))
-    .attr("stroke", "#f59e0b")
-    .attr("stroke-dasharray", "4,3");
-  svg2
-    .append("text")
-    .attr("x", W2 - bR - 2)
-    .attr("y", yb(bRes.thresholdLogit) - 4)
-    .attr("text-anchor", "end")
-    .attr("fill", "#fbbf24")
-    .attr("font-family", "monospace")
-    .attr("font-size", 8.4)
-    .text("Block threshold (0.20)");
-
-  const lNaive = d3.line().x((d) => xb(d.m)).y((d) => yb(d.naiveScore));
-  const lActive = d3.line().x((d) => xb(d.m)).y((d) => yb(d.activeScore));
-
-  svg2
-    .append("path")
-    .datum(bRes.curve)
-    .attr("d", lNaive)
-    .attr("fill", "none")
-    .attr("stroke", "#ef4444")
-    .attr("stroke-width", 2)
-    .attr("stroke-dasharray", "5,4");
-  svg2
-    .append("path")
-    .datum(bRes.curve)
-    .attr("d", lActive)
-    .attr("fill", "none")
-    .attr("stroke", "#10b981")
-    .attr("stroke-width", 2.5);
-
-  // Active markers at current M
-  svg2
-    .append("line")
-    .attr("x1", xb(cur.m))
-    .attr("x2", xb(cur.m))
-    .attr("y1", bT)
-    .attr("y2", H2 - bB)
-    .attr("stroke", "#334155")
-    .attr("stroke-dasharray", "2,3");
-  svg2
-    .append("circle")
-    .attr("cx", xb(cur.m))
-    .attr("cy", yb(cur.naiveScore))
-    .attr("r", 4.5)
-    .attr("fill", "#ef4444")
-    .attr("stroke", "#0c0f14")
-    .attr("stroke-width", 1.2);
-  svg2
-    .append("circle")
-    .attr("cx", xb(cur.m))
-    .attr("cy", yb(cur.activeScore))
-    .attr("r", 5.2)
-    .attr("fill", "#10b981")
-    .attr("stroke", "#ffffff")
-    .attr("stroke-width", 1.4);
-
-  svg2
-    .append("text")
-    .attr("x", bL + 6)
-    .attr("y", H2 - bB - 18)
-    .attr("fill", "#10b981")
-    .attr("font-family", "monospace")
-    .attr("font-size", 8.4)
-    .text("Active M_eff (-0.55 ln M_eff)");
-  svg2
-    .append("text")
-    .attr("x", bL + 6)
-    .attr("y", H2 - bB - 6)
-    .attr("fill", "#f87171")
-    .attr("font-family", "monospace")
-    .attr("font-size", 8.4)
-    .text("Naive M (-0.55 ln M)");
-
-  svg2
-    .append("g")
-    .attr("transform", `translate(0,${H2 - bB})`)
-    .call(d3.axisBottom(xb).tickValues([1, 10, 20, 30, 42]))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg2
-    .append("g")
-    .attr("transform", `translate(${bL},0)`)
-    .call(d3.axisLeft(yb).ticks(5))
-    .call((g) => g.selectAll("text").attr("fill", "#93a3b8").attr("font-family", "monospace").attr("font-size", 9))
-    .call((g) => g.selectAll("path,line").attr("stroke", "#334155"));
-
-  svg2
-    .append("text")
-    .attr("x", (bL + W2 - bR) / 2)
-    .attr("y", H2 - 4)
-    .attr("text-anchor", "middle")
-    .attr("fill", "#93a3b8")
-    .attr("font-size", 9.2)
-    .text("Total 96-token windows scanned (M)");
-
-  svg2
-    .append("text")
-    .attr("x", 13)
-    .attr("y", (bT + H2 - bB) / 2)
-    .attr("text-anchor", "middle")
-    .attr("fill", "#93a3b8")
-    .attr("font-size", 9.2)
-    .attr("transform", `rotate(-90 13 ${(bT + H2 - bB) / 2})`)
-    .text("Adjusted attack logit");
-}
-
-function renderAll() {
-  renderFig0Budget();
-  renderFig1();
-  renderFig2();
-  renderFig3();
-  renderFig4();
-  renderFig5();
-  renderFig6();
-  renderFig7();
-  renderFig8();
-}
-
-renderAll();
-
-let resizeTimer;
-window.addEventListener("resize", () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    renderFig0Budget();
-    renderFig1();
-    renderFig3();
-    renderFig5();
-    renderFig6();
-    renderFig7();
-    renderFig8();
-  }, 150);
-});
+// ============================================================================
+// BOOTSTRAP
+// ============================================================================
+
+initFigure0();
+initFigure1();
+initFigure2();
+initFigure3();
+initFigure4();
+initFigure5();
+initFigure6();
+initFigure7();
