@@ -2,9 +2,8 @@ name: Sync Hugging Face Release
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "hf-release/**"
+    tags:
+      - "v*"
   workflow_dispatch:
 
 jobs:
@@ -27,6 +26,29 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           test -n "$HF_TOKEN" || { echo "HF_TOKEN secret is not configured"; exit 1; }
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            MSG="Release ${{ github.ref_name }} from GitHub (${GITHUB_SHA::7})"
+          else
+            MSG="Sync fastsyntax from GitHub (${GITHUB_SHA::7})"
+          fi
           hf upload checkbit/fastsyntax hf-release . \
             --repo-type model \
-            --commit-message "Sync fastsyntax v13.3 from GitHub (${GITHUB_SHA::7})"
+            --commit-message "$MSG"
+      - name: Create matching tag on Hugging Face
+        if: ${{ github.ref_type == 'tag' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python3 -c '
+          import os
+          from huggingface_hub import HfApi
+          tag = os.environ["RELEASE_TAG"]
+          HfApi().create_tag(
+              repo_id="checkbit/fastsyntax",
+              tag=tag,
+              tag_message=f"GitHub release {tag}",
+              repo_type="model",
+              exist_ok=True,
+          )
+          '
