@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run test suite
+        run: cargo test --locked
+      - name: Run release tests & CLI smoke check
+        run: |
+          cargo test --release --locked
+          cargo run --release --locked -- inspect
+          cargo run --release --locked -- demo
+          cargo run --release --locked --example basic
+      - name: Verify SafeTensors bundle integrity
+        run: |
+          python3 -m pip install --quiet safetensors numpy
+          python3 hf-release/verify_safetensors.py
+          cmp models/fastsyntax-v13.3.safetensors hf-release/fastsyntax-v13.3.safetensors

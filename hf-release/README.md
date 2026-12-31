@@ -22,6 +22,7 @@ tags:
 Designed to sit directly inside an HTTP reverse proxy's CPU L2 cache, FastSyntax v13.3 scans extracted HTTP leaves up to **8,192 tokens** in a single `O(T)` pass using a 4-block Symmetric Depthwise-Separable INT8 GLU-TCN (`RF = 161` tokens), Bounded FiLM document-genre conditioning, Dual-Scale Multiple-Instance Learning (MIL) with Damped Active LogSumExp pooling, and a strictly domain-monotonic 200-tree GBDT calibrated with disjoint Platt scaling.
 
 - **License:** Apache-2.0
+- **Source & Rust crate:** [github.com/checkbit-io/fastsyntax](https://github.com/checkbit-io/fastsyntax)
 - **Weights file:** `fastsyntax-v13.3.safetensors` (`124,746 B` = `121.82 KB`, strictly `< 150 KB`)
 - **SHA-256:** `96d9672ba562227a6bf60ce63f651c4c60b079c3e351d3ac535ddde7a00d6aa7`
 - **Bit-for-bit parity:** Verified **`0.000000000000` max abs diff** and **`0 / 16,447` IEEE-754 bit mismatches** against the promoted pre-conversion `v13.3` binary across all seven benchmark suites.
@@ -69,7 +70,7 @@ All Suites A–E and Blind Holdout G runs enforced `status_403 + status_400 + st
 | **External GoTestWAF (All incl. Base64Flat)** | 820 | 76.8% (68.5% / 14.9% FP) | **88.1%** (84.7% / 8.5% FP) | 71.5% (49.3% / 6.4% FP) | 68.4% (45.2% / 8.5% FP) |
 | **Clean GET p50 / Throughput (c=8)** | 400 | **0.29 ms** (`21,786 req/s`) | 0.58 ms (`13,021 req/s`) | 1.51 ms (`4,961 req/s`) | 2.62 ms (`2,656 req/s`) |
 | **Clean 1 KB POST p50 / Throughput (c=8)** | 400 | 0.76 ms (`9,566 req/s`) | **0.73 ms** (`10,401 req/s`) | 2.04 ms (`3,732 req/s`) | 3.31 ms (`2,132 req/s`) |
-| **Loaded 4-Worker Container RSS** | — | `91.6 MiB` (idle `30.4 MiB`) | `346.0 MiB` | **`56.6 MiB`** | `431.6 MiB` |
+| **Loaded 4-Worker Container RSS** | 4w | `91.6 MiB` (idle `30.4 MiB`) | `346.0 MiB` | **`56.6 MiB`** | `431.6 MiB` |
 
 ---
 

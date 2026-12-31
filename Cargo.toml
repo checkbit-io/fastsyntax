@@ -1,0 +1,30 @@
+[package]
+name = "fastsyntax"
+version = "13.3.0"
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+authors = ["Checkbit Research <research@checkbit.io>"]
+description = "121.82 KB pure-Rust hybrid neural + monotonic GBDT HTTP syntax filter in native SafeTensors format"
+repository = "https://github.com/checkbit-io/fastsyntax"
+readme = "README.md"
+keywords = ["security", "waf", "safetensors", "rust", "tinyml"]
+categories = ["network-programming", "web-programming"]
+
+[lib]
+name = "fastsyntax"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fastsyntax"
+path = "src/bin/fastsyntax.rs"
+
+[dependencies]
+memchr = "2.8"
+regex = { version = "1", default-features = false, features = ["std", "perf"] }
+safetensors = "0.8.0"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
