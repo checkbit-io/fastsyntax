@@ -8,7 +8,6 @@ Architecture, model layout, Docker benchmarks, and ablation results for `fastsyn
 3. [Docker Benchmarks](#3-docker-benchmarks)
 4. [Neural vs. Rules Ablation](#4-neural-vs-rules-ablation)
 5. [Limitations & Ecosystem Context](#5-limitations--ecosystem-context)
-6. [Hugging Face Verification & Sync](#6-hugging-face-verification--sync)
 
 ---
 
@@ -131,15 +130,3 @@ Each configuration below was calibrated strictly on the disjoint `cal_v13` split
 - **Long-document latency & memory:** Full 8,192-token scans take `7.25 ms` p50 on 6–14 KB Blind Holdout G docs (vs. `1.35 ms` for Alderson v3.0.0's prefilter cascade), and 1–4 MB lazy-DFA caches put loaded 4-worker RAM at `91.6 MiB` (above ModSecurity PL1's `56.6 MiB`).
 - **Base-rate & open-weight risk:** At `0.1%` live attack prevalence, raw alert precision on Suite E is `~3.0%` before route tuning, and published weights allow white-box probing. Always pair payload filtering with parameterized queries, output encoding, and authorization checks. See [`SECURITY.md`](../SECURITY.md).
 - **Broader WAF ecosystem:** Full WAAP platforms such as `open-appsec`, `SafeLine`, `CrowdSec WAF`, `BunkerWeb`, and whitelist modules like `NAXSI` focus on online per-app learning, admin UIs, or IP reputation feeds. See the landscape table inside [`blogs/comparison/index.html`](../blogs/comparison/index.html).
-
----
-
-## 6. Hugging Face Verification & Sync
-
-Verify the SafeTensors artifact locally:
-
-```bash
-python3 hf-release/verify_safetensors.py
-```
-
-To enable automatic GitHub-to-Hugging-Face uploads on pushes to [`hf-release/`](../hf-release/), add repository secret `HF_TOKEN` and repository variable `ENABLE_HF_SYNC=true`. The workflow lives in [`.github/workflows/sync-hf.yml`](../.github/workflows/sync-hf.yml) and can also be run manually from **Actions -> Sync Hugging Face Release**.

@@ -95,7 +95,7 @@ Tested in 4-CPU Docker containers across 16,447 requests (real browser traffic, 
 
 ## Learn More
 
-- [Technical Reference](docs/TECHNICAL.md): architecture diagram, exact SafeTensors byte map, neural-vs-rules ablation, full 7-suite Docker protocol, and Hugging Face sync setup.
+- [Technical Reference](docs/TECHNICAL.md): architecture diagram, exact SafeTensors byte map, neural-vs-rules ablation, and full 7-suite Docker protocol.
 - [Interactive Essays](blogs/): preview locally with `python3 -m http.server 8792 --directory blogs`.
 - [Hugging Face Model Card](hf-release/README.md): standalone weights and verification script (`python3 hf-release/verify_safetensors.py`).
 
