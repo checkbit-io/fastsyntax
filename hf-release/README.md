@@ -15,7 +15,7 @@ tags:
 
 # FastSyntax
 
-**A 122 KB HTTP attack classifier in pure Rust and SafeTensors.**
+**An ultra-compact HTTP attack classifier in pure Rust and SafeTensors.**
 
 FastSyntax detects web attacks (SQL injection, XSS, command injection, path traversal, and Unicode evasion) directly inside a reverse proxy or Rust service with zero Python, zero ONNX Runtime, and zero sidecar hop.
 
@@ -113,7 +113,7 @@ Everything is packed into a single SafeTensors file (`124,746` bytes):
 
 ```bibtex
 @misc{fastsyntax2026,
-  title  = {FastSyntax: A 122 KB Pure-Rust Hybrid HTTP Syntax Classifier},
+  title  = {FastSyntax: A Pure-Rust Hybrid HTTP Syntax Classifier},
   author = {Checkbit Research},
   year   = {2026},
   url    = {https://github.com/checkbit-io/fastsyntax}
