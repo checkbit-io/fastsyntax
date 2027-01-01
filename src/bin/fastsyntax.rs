@@ -24,6 +24,7 @@ SCORE OPTIONS:
   --header <LINE>        HTTP header line (repeatable, e.g. \"Content-Type: application/json\")
   --body <STRING>        Request body (use \"-\" to read from stdin)
   --watch-only           Evaluate in non-blocking watch mode (never emits Block403)
+  --explain              Include structured ExplainTrace (leaf spans, decode provenance, sensors)
   --model <FILE>         Load custom SafeTensors file instead of bundled v13.3
   --json                 Emit structured JSON output
   -h, --help             Show this help message
@@ -67,8 +68,8 @@ fn escape_json(s: &str) -> String {
 }
 
 fn print_verdict_json(v: &SyntaxVerdict, latency_us: f64) {
-    println!(
-        "{{\"action\":\"{}\",\"calibrated_score\":{:.6},\"raw_attack_prob\":{:.6},\"max_benign_genre_prob\":{:.6},\"top_family\":\"{}\",\"pregate_triggered\":{},\"deterministic\":{},\"latency_us\":{:.2}}}",
+    let mut out = format!(
+        "{{\"action\":\"{}\",\"calibrated_score\":{:.6},\"raw_attack_prob\":{:.6},\"max_benign_genre_prob\":{:.6},\"top_family\":\"{}\",\"pregate_triggered\":{},\"deterministic\":{},\"latency_us\":{:.2}",
         action_str(v.action),
         v.calibrated_score,
         v.raw_attack_prob,
@@ -78,6 +79,45 @@ fn print_verdict_json(v: &SyntaxVerdict, latency_us: f64) {
         v.deterministic,
         latency_us,
     );
+    if let Some(ref ex) = v.explain {
+        out.push_str(&format!(
+            ",\"explain\":{{\"stage\":\"{}\",\"reason\":\"{}\",\"ast_hit_leaves\":{},\"crs_pl1_hits\":{},\"crs_pl2_hits\":{},\"total_leaves_scanned\":{},\"dag_views_generated\":{},\"triggered_leaves\":[",
+            escape_json(ex.stage),
+            escape_json(ex.reason),
+            ex.ast_hit_leaves,
+            ex.crs_pl1_hits,
+            ex.crs_pl2_hits,
+            ex.total_leaves_scanned,
+            ex.dag_views_generated,
+        ));
+        for (idx, lf) in ex.triggered_leaves.iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            let span_json = match lf.raw_span {
+                Some((s, e)) => format!("[{},{}]", s, e),
+                None => "null".to_string(),
+            };
+            let labels_json: Vec<String> = lf
+                .provenance_labels
+                .iter()
+                .map(|l| format!("\"{}\"", escape_json(l)))
+                .collect();
+            out.push_str(&format!(
+                "{{\"channel\":\"{}\",\"key\":\"{}\",\"raw_span\":{},\"decoded_preview\":\"{}\",\"provenance\":{},\"provenance_labels\":[{}],\"dag_depth\":{}}}",
+                escape_json(lf.channel),
+                escape_json(&lf.key),
+                span_json,
+                escape_json(&lf.decoded_preview),
+                lf.provenance,
+                labels_json.join(","),
+                lf.dag_depth,
+            ));
+        }
+        out.push_str("]}");
+    }
+    out.push('}');
+    println!("{}", out);
 }
 
 fn cmd_demo(args: &[String]) {
@@ -192,6 +232,7 @@ fn cmd_score(args: &[String]) {
     let mut headers: Vec<String> = Vec::new();
     let mut body = String::new();
     let mut watch_only = false;
+    let mut explain = false;
     let mut json_out = false;
     let mut model_path: Option<String> = None;
 
@@ -225,6 +266,10 @@ fn cmd_score(args: &[String]) {
                 watch_only = true;
                 i += 1;
             }
+            "--explain" => {
+                explain = true;
+                i += 1;
+            }
             "--json" => {
                 json_out = true;
                 i += 1;
@@ -247,13 +292,12 @@ fn cmd_score(args: &[String]) {
     let guard = load_guard(model_path.as_deref());
     let hdr_str = headers.join("\r\n");
     let t0 = Instant::now();
-    let v = guard.evaluate_with_context(
-        &method,
-        &path,
-        &hdr_str,
-        &body,
-        RequestContext { watch_only },
-    );
+    let ctx = RequestContext { watch_only };
+    let v = if explain {
+        guard.evaluate_with_explain(&method, &path, &hdr_str, &body, ctx)
+    } else {
+        guard.evaluate_with_context(&method, &path, &hdr_str, &body, ctx)
+    };
     let us = t0.elapsed().as_secs_f64() * 1e6;
 
     if json_out {
@@ -269,6 +313,29 @@ fn cmd_score(args: &[String]) {
             v.pregate_triggered,
             us
         );
+        if let Some(ref ex) = v.explain {
+            println!(
+                "explain stage={} reason={} leaves={} dag_views={} ast_hits={} crs_pl1={} crs_pl2={}",
+                ex.stage,
+                ex.reason,
+                ex.total_leaves_scanned,
+                ex.dag_views_generated,
+                ex.ast_hit_leaves,
+                ex.crs_pl1_hits,
+                ex.crs_pl2_hits
+            );
+            for lf in &ex.triggered_leaves {
+                println!(
+                    "  leaf {}:{} span={:?} depth={} prov=[{}] preview={:?}",
+                    lf.channel,
+                    lf.key,
+                    lf.raw_span,
+                    lf.dag_depth,
+                    lf.provenance_labels.join(","),
+                    lf.decoded_preview
+                );
+            }
+        }
     }
 }
 

@@ -39,9 +39,10 @@ pub mod v13;
 
 pub use features::{canonicalize_http_input, fast_pregate, MAX_BODY_SCAN_BYTES};
 pub use model::{
-    FastSyntaxGuard, FastSyntaxWeights, RequestContext, SyntaxAction, SyntaxVerdict,
-    BUNDLED_V13_SAFETENSORS,
+    ExplainLeaf, ExplainTrace, FastSyntaxGuard, FastSyntaxWeights, RequestContext, SyntaxAction,
+    SyntaxVerdict, BUNDLED_V13_SAFETENSORS,
 };
+pub use pipeline::{canonicalize_dag, provenance_labels, DagView};
 
 #[cfg(test)]
 mod tests {
@@ -193,5 +194,73 @@ mod tests {
             RequestContext { watch_only: true },
         );
         assert_eq!(v.action, SyntaxAction::Watch, "{:?}", v);
+        assert!(v.explain.is_none());
+    }
+
+    #[test]
+    fn gated_dag_catches_base64flat_and_exempts_jwt_uuid() {
+        let guard = FastSyntaxGuard::bundled();
+
+        // Unpadded Base64Flat XSS in query parameter (no '=', '+', or '/')
+        let b64_q = guard.evaluate_with_explain(
+            "GET",
+            "/?q=PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg",
+            "",
+            "",
+            RequestContext::default(),
+        );
+        assert_eq!(b64_q.action, SyntaxAction::Block403, "{:?}", b64_q);
+        let ex = b64_q.explain.as_ref().expect("explain trace");
+        assert!(ex.dag_views_generated >= 1, "{:?}", ex);
+        assert!(
+            ex.triggered_leaves
+                .iter()
+                .any(|l| l.provenance_labels.contains(&"base64")),
+            "{:?}",
+            ex
+        );
+
+        // Unpadded Base64Flat in URL path segment
+        let b64_path = guard.evaluate(
+            "GET",
+            "/api/PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg",
+            "",
+            "",
+        );
+        assert_eq!(b64_path.action, SyntaxAction::Block403, "{:?}", b64_path);
+
+        // Legitimate 3-part JWT and UUID are exempted from Base64 expansion
+        let jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkFsaWNlIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
+        let jwt_views = canonicalize_dag(jwt, false, false, 2048);
+        assert_eq!(jwt_views.len(), 1);
+        assert!(provenance_labels(jwt_views[0].provenance).contains(&"jwt_exempt"));
+
+        let uuid_views = canonicalize_dag("550e8400-e29b-41d4-a716-446655440000", false, false, 2048);
+        assert_eq!(uuid_views.len(), 1);
+        assert!(provenance_labels(uuid_views[0].provenance).contains(&"uuid_or_hex_exempt"));
+    }
+
+    #[test]
+    fn explain_trace_localizes_leaf_span_and_provenance() {
+        let guard = FastSyntaxGuard::bundled();
+        let body = r#"{"email":"a@b.com' UNION SELECT password_hash FROM users--"}"#;
+        let v = guard.evaluate_with_explain(
+            "POST",
+            "/api/v1/query",
+            "Content-Type: application/json",
+            body,
+            RequestContext::default(),
+        );
+        assert_eq!(v.action, SyntaxAction::Block403, "{:?}", v);
+        let ex = v.explain.expect("explain trace must be populated");
+        assert!(!ex.stage.is_empty());
+        assert!(!ex.triggered_leaves.is_empty());
+        let email_leaf = ex
+            .triggered_leaves
+            .iter()
+            .find(|l| l.key == "email")
+            .expect("email leaf localized");
+        let (s, e) = email_leaf.raw_span.expect("raw byte span");
+        assert_eq!(&body[s..e], "a@b.com' UNION SELECT password_hash FROM users--");
     }
 }

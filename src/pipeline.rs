@@ -670,6 +670,7 @@ pub fn extract_structured_leaves_with_cap(
     // 3. Structured body de-enveloping (up to 128 KiB), stripping any leading UTF-8 BOM
     let b_trim = body.trim_start_matches('\u{FEFF}').trim();
     if b_trim.is_empty() {
+        expand_leaves_with_dag(&mut leaves);
         return leaves;
     }
     let scan = &b_trim[..floor_boundary(b_trim, b_trim.len().min(131_072))];
@@ -857,21 +858,63 @@ pub fn extract_structured_leaves_with_cap(
         }
     }
 
-    // 4. Clean standard Base64 payload sniffing (RFC 4648 mod-4 only, up to 1,024 bytes)
-    let mut b64_extra = Vec::new();
-    for lf in &leaves {
-        if let Some(decoded_b64) = sniff_base64_ascii(&lf.decoded) {
-            b64_extra.push(LeafValue {
+    // 4. Gated Depth-3 Fixed-Point DAG Canonicalizer (Base64Flat, chained URL/HTML/JS/Base64,
+    //    with FNV-1a dedup and JWT/UUID/hex benign-token exemptions).
+    expand_leaves_with_dag(&mut leaves);
+
+    leaves
+}
+
+fn expand_leaves_with_dag(leaves: &mut Vec<LeafValue>) {
+    let mut dag_extra = Vec::new();
+    const MAX_DAG_EXTRA_LEAVES: usize = 32;
+    for lf in leaves.iter() {
+        if dag_extra.len() >= MAX_DAG_EXTRA_LEAVES {
+            break;
+        }
+        let is_form = matches!(lf.channel, "query" | "form");
+        let is_path = lf.channel == "path";
+        // Run DAG over both raw (preserving `+` before form-decode) and already-decoded view.
+        let mut views = canonicalize_dag(&lf.raw, is_form, is_path, 2048);
+        if lf.decoded != lf.raw {
+            let mut dec_views = canonicalize_dag(&lf.decoded, false, is_path, 2048);
+            views.append(&mut dec_views);
+        }
+        let base_hash = fnv1a_64(lf.decoded.as_bytes());
+        let mut seen = [0u64; 8];
+        let mut seen_len = 0usize;
+        seen[seen_len] = base_hash;
+        seen_len += 1;
+        for v in views {
+            if dag_extra.len() >= MAX_DAG_EXTRA_LEAVES {
+                break;
+            }
+            // Only emit derived views that actually added Base64 or multi-layer depth beyond lf.decoded.
+            if (v.provenance & (PROV_BASE64 | PROV_BASE64_URLSAFE | PROV_DEPTH_2 | PROV_DEPTH_3)) == 0 {
+                continue;
+            }
+            let h = fnv1a_64(v.text.as_bytes());
+            if seen[..seen_len].contains(&h) {
+                continue;
+            }
+            if seen_len < seen.len() {
+                seen[seen_len] = h;
+                seen_len += 1;
+            }
+            let suffix = if (v.provenance & (PROV_BASE64 | PROV_BASE64_URLSAFE)) != 0 {
+                "b64"
+            } else {
+                "dag"
+            };
+            dag_extra.push(LeafValue {
                 channel: lf.channel,
-                key: format!("{}_b64", lf.key),
+                key: format!("{}_{}", lf.key, suffix),
                 raw: lf.raw.clone(),
-                decoded: decoded_b64,
+                decoded: v.text,
             });
         }
     }
-    leaves.extend(b64_extra);
-
-    leaves
+    leaves.extend(dag_extra);
 }
 
 /// Zero-dependency JSON string key/value leaf extractor (up to 128 leaves, trigger-centered windows
@@ -1441,56 +1484,352 @@ fn scan_headers_and_cookies_inner(
     None
 }
 
-/// Standard + URL-safe RFC 4648 Base64 payload sniffer (including binary-header Java/PHP/Python serialized blobs!).
-fn sniff_base64_ascii(s: &str) -> Option<String> {
+// ── Stage 1b: Gated Depth-3 Fixed-Point DAG Canonicalizer & Provenance Bitmask ──
+
+pub const PROV_URL: u16 = 1 << 0;
+pub const PROV_FORM_PLUS: u16 = 1 << 1;
+pub const PROV_HTML_ENTITY: u16 = 1 << 2;
+pub const PROV_JS_ESCAPE: u16 = 1 << 3;
+pub const PROV_BASE64: u16 = 1 << 4;
+pub const PROV_BASE64_URLSAFE: u16 = 1 << 5;
+pub const PROV_DEPTH_2: u16 = 1 << 6;
+pub const PROV_DEPTH_3: u16 = 1 << 7;
+pub const PROV_JWT_EXEMPT: u16 = 1 << 8;
+pub const PROV_UUID_HEX_EXEMPT: u16 = 1 << 9;
+
+/// Human-readable labels for a `DecodeProvenance` bitmask (used by `ExplainTrace`).
+pub fn provenance_labels(mask: u16) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if (mask & PROV_URL) != 0 { out.push("url_decode"); }
+    if (mask & PROV_FORM_PLUS) != 0 { out.push("form_plus"); }
+    if (mask & PROV_HTML_ENTITY) != 0 { out.push("html_entity"); }
+    if (mask & PROV_JS_ESCAPE) != 0 { out.push("js_unicode_escape"); }
+    if (mask & PROV_BASE64) != 0 { out.push("base64"); }
+    if (mask & PROV_BASE64_URLSAFE) != 0 { out.push("base64_urlsafe"); }
+    if (mask & PROV_DEPTH_2) != 0 { out.push("depth_2"); }
+    if (mask & PROV_DEPTH_3) != 0 { out.push("depth_3"); }
+    if (mask & PROV_JWT_EXEMPT) != 0 { out.push("jwt_exempt"); }
+    if (mask & PROV_UUID_HEX_EXEMPT) != 0 { out.push("uuid_or_hex_exempt"); }
+    out
+}
+
+/// A single derived view emitted by the gated depth-3 DAG canonicalizer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DagView {
+    pub text: String,
+    pub provenance: u16,
+    pub depth: u8,
+}
+
+#[inline]
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in bytes {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Returns `true` if `tok` is a standard 3-segment JWT (`eyJ... . eyJ... . sig`).
+#[inline]
+pub fn is_jwt_token(tok: &str) -> bool {
+    if tok.len() < 32 || !tok.starts_with("eyJ") {
+        return false;
+    }
+    let mut parts = tok.split('.');
+    let (Some(h), Some(p), Some(s), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    h.len() >= 10
+        && p.len() >= 10
+        && s.len() >= 8
+        && [h, p, s].iter().all(|seg| {
+            seg.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'='))
+        })
+}
+
+/// Returns `true` if `tok` is a canonical UUID (`8-4-4-4-12`) or pure hex digest (`>= 16` chars).
+#[inline]
+pub fn is_uuid_or_hex_digest(tok: &str) -> bool {
+    let b = tok.as_bytes();
+    if b.len() == 36 && b[8] == b'-' && b[13] == b'-' && b[18] == b'-' && b[23] == b'-' {
+        return b
+            .iter()
+            .enumerate()
+            .all(|(i, &c)| matches!(i, 8 | 13 | 18 | 23) || c.is_ascii_hexdigit());
+    }
+    b.len() >= 16 && b.iter().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Fast O(N) Stage 0 Base64Flat shape detector (for `needs_deep_scan_gate`).
+/// Keeps clean REST paths, UUIDs, hex digests, and JWTs on the sub-microsecond Fast Gate,
+/// while catching unpadded Base64Flat payloads in query values, path segments, headers, and bodies.
+pub fn has_base64_candidate(s: &str) -> bool {
+    if s.len() < 12 {
+        return false;
+    }
+    let scan_end = floor_boundary(s, s.len().min(4096));
+    for tok in s[..scan_end].split(|c: char| {
+        c.is_whitespace()
+            || matches!(
+                c,
+                '?' | '&' | '=' | ',' | ';' | '"' | '\'' | '{' | '}' | '[' | ']' | ':' | '|' | '/'
+            )
+    }) {
+        if tok.len() < 12 || tok.len() > 2048 || tok.len() % 4 == 1 {
+            continue;
+        }
+        if is_jwt_token(tok) || is_uuid_or_hex_digest(tok) {
+            continue;
+        }
+        let mut has_upper = false;
+        let mut has_lower = false;
+        let mut has_digit = false;
+        let mut has_b64_sym = false;
+        let mut valid = true;
+        for &c in tok.as_bytes() {
+            if c.is_ascii_uppercase() {
+                has_upper = true;
+            } else if c.is_ascii_lowercase() {
+                has_lower = true;
+            } else if c.is_ascii_digit() {
+                has_digit = true;
+            } else if matches!(c, b'+' | b'-' | b'_') {
+                has_b64_sym = true;
+            } else {
+                valid = false;
+                break;
+            }
+        }
+        if valid && has_upper && has_lower && (has_digit || has_b64_sym || tok.len() >= 16) {
+            // Confirm it actually decodes to plausible printable ASCII before waking Stage 1.
+            if decode_single_b64_token(tok).is_some() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Validate and decode a single RFC 4648 (standard or URL-safe, padded or unpadded) Base64 token.
+fn decode_single_b64_token(tok: &str) -> Option<(String, bool)> {
+    if tok.len() < 12 || tok.len() > 2048 || tok.len() % 4 == 1 {
+        return None;
+    }
+    if is_jwt_token(tok) || is_uuid_or_hex_digest(tok) {
+        return None;
+    }
+    let b = tok.as_bytes();
+    let mut has_upper = false;
+    let mut has_lower = false;
+    let mut has_digit = false;
+    let mut has_pad_or_std = false;
+    let mut is_urlsafe = false;
+    for (idx, &c) in b.iter().enumerate() {
+        match c {
+            b'A'..=b'Z' => has_upper = true,
+            b'a'..=b'z' => has_lower = true,
+            b'0'..=b'9' => has_digit = true,
+            b'+' | b'/' => has_pad_or_std = true,
+            b'-' | b'_' => is_urlsafe = true,
+            b'=' => {
+                if idx + 2 < b.len() {
+                    return None;
+                }
+                has_pad_or_std = true;
+            }
+            _ => return None,
+        }
+    }
+    if !has_pad_or_std && !(has_upper && has_lower && (has_digit || is_urlsafe || tok.len() >= 16)) {
+        return None;
+    }
+    let mut padded = if is_urlsafe {
+        tok.replace('-', "+").replace('_', "/")
+    } else {
+        tok.to_string()
+    };
+    while padded.len() % 4 != 0 {
+        padded.push('=');
+    }
+    let bytes = decode_b64_std(padded.as_bytes())?;
+    if bytes.len() < 4 {
+        return None;
+    }
+    let mut printable = String::with_capacity(bytes.len());
+    let mut has_ctrl = false;
+    let mut has_syntax = false;
+    for &c in &bytes {
+        if (0x20..=0x7E).contains(&c) || matches!(c, b'\t' | b'\n' | b'\r') {
+            printable.push(c as char);
+            if matches!(
+                c,
+                b'\'' | b'"' | b'<' | b'>' | b';' | b'|' | b'$' | b'(' | b')' | b'{' | b'}'
+                    | b'/' | b'=' | b'&' | b'\\' | b'`'
+            ) {
+                has_syntax = true;
+            }
+        } else {
+            has_ctrl = true;
+        }
+    }
+    // 100% clean printable ASCII/whitespace: allow >= 4 bytes if syntax-bearing, >= 8 bytes otherwise.
+    if !has_ctrl && (printable.len() >= 8 || (printable.len() >= 4 && has_syntax)) {
+        return Some((printable, is_urlsafe));
+    }
+    // Mostly printable (>= 85%) with syntax metacharacters (e.g., UTF-8 multilingual + exploit).
+    if printable.len() >= 8 && printable.len() * 20 >= bytes.len() * 17 && has_syntax {
+        return Some((printable, is_urlsafe));
+    }
+    // CRS 944300: Binary-header serialized payloads (e.g., Java `rO0AB...` with 0xAC 0xED 0x00 0x05).
+    if printable.len() >= 8 {
+        let pl = printable.to_ascii_lowercase();
+        if pl.contains("java.lang.")
+            || pl.contains("java.io.")
+            || pl.contains("javax.")
+            || pl.contains("org.apache.")
+            || pl.contains("org.springframework.")
+            || pl.contains("processbuilder")
+            || pl.contains("invokertransformer")
+            || pl.contains("objectinputstream")
+            || pl.contains("<?php")
+            || pl.contains("/bin/sh")
+            || pl.contains("<script")
+            || pl.contains("union select")
+            || pl.contains("etc/passwd")
+        {
+            return Some((printable, is_urlsafe));
+        }
+    }
+    None
+}
+
+/// Standard + URL-safe RFC 4648 Base64 payload sniffer (including unpadded Base64Flat and path segments).
+fn sniff_base64_ascii_ex(s: &str, is_path: bool) -> Option<(String, bool)> {
     if s.len() < 12 || s.len() > 2048 {
         return None;
     }
-    for tok in s.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
-        if tok.len() < 12 || tok.len() % 4 == 1 {
-            continue;
+    for tok in s.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '"' | '\'' | '|')) {
+        if let Some(hit) = decode_single_b64_token(tok) {
+            return Some(hit);
         }
-        if !tok.bytes().all(|c| {
-            c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'-' | b'_' | b'=')
-        }) {
-            continue;
-        }
-        let mut p = tok.replace('-', "+").replace('_', "/");
-        while p.len() % 4 != 0 {
-            p.push('=');
-        }
-        if let Some(bytes) = decode_b64_std(p.as_bytes()) {
-            let printable: String = bytes
-                .iter()
-                .filter(|&&c| (0x20..=0x7E).contains(&c))
-                .map(|&c| c as char)
-                .collect();
-            if printable.len() >= 8 {
-                if printable.len() * 10 >= bytes.len() * 7 {
-                    return Some(printable);
-                }
-                // CRS 944300: Binary-header serialized payloads (e.g. Java `rO0AB...` with 0xAC 0xED 0x00 0x05)
-                let pl = printable.to_ascii_lowercase();
-                if pl.contains("java.lang.")
-                    || pl.contains("java.io.")
-                    || pl.contains("javax.")
-                    || pl.contains("org.apache.")
-                    || pl.contains("org.springframework.")
-                    || pl.contains("processbuilder")
-                    || pl.contains("invokertransformer")
-                    || pl.contains("objectinputstream")
-                    || pl.contains("<?php")
-                    || pl.contains("/bin/sh")
-                    || pl.contains("<script")
-                    || pl.contains("union select")
-                    || pl.contains("etc/passwd")
-                {
-                    return Some(printable);
+        // For URL paths (`/api/<base64flat>`) or embedded `k=v`, inspect individual segments too.
+        if is_path && tok.contains('/') {
+            for seg in tok.split('/') {
+                if let Some(hit) = decode_single_b64_token(seg) {
+                    return Some(hit);
                 }
             }
         }
     }
     None
+}
+
+/// Gated depth-3 fixed-point DAG canonicalizer with FNV-1a deduplication and JWT/UUID exemption.
+/// Guarantees bounded O(N) runtime (max depth = 3, max 6 unique derived views per leaf).
+pub fn canonicalize_dag(raw: &str, is_form: bool, is_path: bool, max_len: usize) -> Vec<DagView> {
+    const MAX_DEPTH: u8 = 3;
+    const MAX_VIEWS: usize = 6;
+
+    if raw.is_empty() {
+        return Vec::new();
+    }
+    let trimmed = raw.trim();
+    if is_jwt_token(trimmed) {
+        return vec![DagView {
+            text: raw.to_string(),
+            provenance: PROV_JWT_EXEMPT,
+            depth: 0,
+        }];
+    }
+    if is_uuid_or_hex_digest(trimmed) {
+        return vec![DagView {
+            text: raw.to_string(),
+            provenance: PROV_UUID_HEX_EXEMPT,
+            depth: 0,
+        }];
+    }
+
+    let mut out: Vec<DagView> = Vec::new();
+    let mut queue: VecDeque<(String, u16, u8)> = VecDeque::new();
+    let mut seen_hashes: Vec<u64> = Vec::with_capacity(8);
+    let root_slice = &raw[..floor_boundary(raw, raw.len().min(max_len))];
+    seen_hashes.push(fnv1a_64(root_slice.as_bytes()));
+    queue.push_back((root_slice.to_string(), 0, 0));
+
+    while let Some((cur, prov, depth)) = queue.pop_front() {
+        if depth >= MAX_DEPTH || out.len() >= MAX_VIEWS {
+            continue;
+        }
+        let next_depth = depth + 1;
+        let depth_bit = match next_depth {
+            2 => PROV_DEPTH_2,
+            3.. => PROV_DEPTH_3,
+            _ => 0,
+        };
+
+        // Branch A: Trigger-gated URL / HTML entity / JS escape canonicalization
+        let has_pct = cur.as_bytes().contains(&b'%');
+        let has_html = cur.as_bytes().contains(&b'&')
+            && (cur.contains("&#")
+                || cur.contains("&lt;")
+                || cur.contains("&gt;")
+                || cur.contains("&quot;")
+                || cur.contains("&apos;")
+                || cur.contains("&amp;"));
+        let has_js_esc = cur.as_bytes().contains(&b'\\')
+            && (cur.contains("\\u") || cur.contains("\\x") || cur.contains("\\U"));
+        let has_plus = depth == 0 && is_form && cur.as_bytes().contains(&b'+');
+
+        if has_pct || has_html || has_js_esc || has_plus {
+            let mut step_prov = prov | depth_bit;
+            if has_pct { step_prov |= PROV_URL; }
+            if has_html { step_prov |= PROV_HTML_ENTITY; }
+            if has_js_esc { step_prov |= PROV_JS_ESCAPE; }
+            if has_plus { step_prov |= PROV_FORM_PLUS; }
+
+            let cand = if has_plus {
+                let spaced = cur.replace('+', " ");
+                crate::features::canonicalize_http_input(&spaced, max_len).0
+            } else {
+                crate::features::canonicalize_http_input(&cur, max_len).0
+            };
+            if cand != cur && !cand.is_empty() {
+                let h = fnv1a_64(cand.as_bytes());
+                if !seen_hashes.contains(&h) && out.len() < MAX_VIEWS {
+                    seen_hashes.push(h);
+                    out.push(DagView {
+                        text: cand.clone(),
+                        provenance: step_prov,
+                        depth: next_depth,
+                    });
+                    queue.push_back((cand, step_prov, next_depth));
+                }
+            }
+        }
+
+        // Branch B: Trigger-gated Base64 / Base64Flat decoding (checked BEFORE `+` -> space clobbers it!)
+        if cur.len() >= 12 && cur.len() <= 2048 {
+            if let Some((decoded_b64, is_urlsafe)) = sniff_base64_ascii_ex(&cur, is_path && depth == 0) {
+                let b64_bit = if is_urlsafe { PROV_BASE64_URLSAFE } else { PROV_BASE64 };
+                let step_prov = prov | b64_bit | depth_bit;
+                let h = fnv1a_64(decoded_b64.as_bytes());
+                if !seen_hashes.contains(&h) && out.len() < MAX_VIEWS {
+                    seen_hashes.push(h);
+                    out.push(DagView {
+                        text: decoded_b64.clone(),
+                        provenance: step_prov,
+                        depth: next_depth,
+                    });
+                    queue.push_back((decoded_b64, step_prov, next_depth));
+                }
+            }
+        }
+    }
+
+    out
 }
 
 fn decode_b64_std(input: &[u8]) -> Option<Vec<u8>> {

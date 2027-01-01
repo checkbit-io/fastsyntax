@@ -1,8 +1,12 @@
+[workspace]
+members = [".", "bindings/ffi"]
+exclude = ["bindings/envoy"]
+
 [package]
 name = "fastsyntax"
 version = "13.3.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "Apache-2.0"
 authors = ["Checkbit Research <research@checkbit.io>"]
 description = "121.82 KB pure-Rust hybrid neural + monotonic GBDT HTTP syntax filter in native SafeTensors format"

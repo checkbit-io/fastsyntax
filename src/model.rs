@@ -35,6 +35,37 @@ pub struct RequestContext {
     pub watch_only: bool,
 }
 
+/// Structured per-leaf provenance & byte-span localization emitted when `explain` is requested.
+#[derive(Clone, Debug)]
+pub struct ExplainLeaf {
+    pub channel: &'static str,
+    pub key: String,
+    /// Byte span `(start, end)` of `raw` inside the corresponding request input (when locatable).
+    pub raw_span: Option<(usize, usize)>,
+    /// Bounded preview (<= 160 bytes) of the canonicalized/decoded leaf string.
+    pub decoded_preview: String,
+    /// Bitmask of `pipeline::PROV_*` decode transforms applied to reach this view.
+    pub provenance: u16,
+    /// Human-readable transform labels corresponding to `provenance`.
+    pub provenance_labels: Vec<&'static str>,
+    /// DAG decode depth (`0` = raw/direct, `1..=3` = chained decode layers).
+    pub dag_depth: u8,
+}
+
+/// Structured audit explanation attached to `SyntaxVerdict::explain` when requested.
+/// Zero allocation overhead when `explain` is `None` (default hot path).
+#[derive(Clone, Debug)]
+pub struct ExplainTrace {
+    pub stage: &'static str,
+    pub reason: &'static str,
+    pub triggered_leaves: Vec<ExplainLeaf>,
+    pub ast_hit_leaves: usize,
+    pub crs_pl1_hits: u32,
+    pub crs_pl2_hits: u32,
+    pub total_leaves_scanned: usize,
+    pub dag_views_generated: usize,
+}
+
 #[derive(Clone, Debug)]
 pub struct SyntaxVerdict {
     pub action: SyntaxAction,
@@ -44,6 +75,7 @@ pub struct SyntaxVerdict {
     pub max_benign_genre_prob: f32,
     pub calibrated_score: f32,
     pub top_family: &'static str,
+    pub explain: Option<ExplainTrace>,
 }
 
 /// Loaded FastSyntax v13.3 weights ready for lock-free multi-threaded inference.
@@ -152,10 +184,39 @@ impl FastSyntaxGuard {
         body: &str,
         ctx: RequestContext,
     ) -> SyntaxVerdict {
-        Self::evaluate_stateless(&self.weights, method, path_and_query, headers, body, ctx)
+        Self::evaluate_stateless_inner(
+            &self.weights,
+            method,
+            path_and_query,
+            headers,
+            body,
+            ctx,
+            false,
+        )
     }
 
-    /// Core lock-free Stages 0-3 pipeline.
+    /// Evaluate a single HTTP request and populate `SyntaxVerdict::explain` with leaf paths,
+    /// byte spans, DAG decode provenance, and sensor counts for structured audit logging.
+    pub fn evaluate_with_explain(
+        &self,
+        method: &str,
+        path_and_query: &str,
+        headers: &str,
+        body: &str,
+        ctx: RequestContext,
+    ) -> SyntaxVerdict {
+        Self::evaluate_stateless_inner(
+            &self.weights,
+            method,
+            path_and_query,
+            headers,
+            body,
+            ctx,
+            true,
+        )
+    }
+
+    /// Core lock-free Stages 0-3 pipeline (default fast path: `explain == None`).
     pub fn evaluate_stateless(
         weights: &FastSyntaxWeights,
         method: &str,
@@ -163,6 +224,18 @@ impl FastSyntaxGuard {
         headers: &str,
         body: &str,
         ctx: RequestContext,
+    ) -> SyntaxVerdict {
+        Self::evaluate_stateless_inner(weights, method, path_and_query, headers, body, ctx, false)
+    }
+
+    fn evaluate_stateless_inner(
+        weights: &FastSyntaxWeights,
+        method: &str,
+        path_and_query: &str,
+        headers: &str,
+        body: &str,
+        ctx: RequestContext,
+        with_explain: bool,
     ) -> SyntaxVerdict {
         let is_watch_surface = ctx.watch_only;
 
@@ -180,6 +253,16 @@ impl FastSyntaxGuard {
                 max_benign_genre_prob: 0.0,
                 calibrated_score: (hit.confidence as f32) / 100.0,
                 top_family: hit.family,
+                explain: with_explain.then(|| ExplainTrace {
+                    stage: "stage0_rfc_envelope",
+                    reason: hit.reason,
+                    triggered_leaves: Vec::new(),
+                    ast_hit_leaves: 0,
+                    crs_pl1_hits: 0,
+                    crs_pl2_hits: 0,
+                    total_leaves_scanned: 0,
+                    dag_views_generated: 0,
+                }),
             };
         }
 
@@ -197,6 +280,16 @@ impl FastSyntaxGuard {
                 max_benign_genre_prob: 0.0,
                 calibrated_score: (hit.confidence as f32) / 100.0,
                 top_family: hit.family,
+                explain: with_explain.then(|| ExplainTrace {
+                    stage: "stage0_header_cookie",
+                    reason: hit.reason,
+                    triggered_leaves: Vec::new(),
+                    ast_hit_leaves: 0,
+                    crs_pl1_hits: 0,
+                    crs_pl2_hits: 0,
+                    total_leaves_scanned: 0,
+                    dag_views_generated: 0,
+                }),
             };
         }
 
@@ -220,6 +313,16 @@ impl FastSyntaxGuard {
                 max_benign_genre_prob: 0.0,
                 calibrated_score: 0.0,
                 top_family: "clean",
+                explain: with_explain.then(|| ExplainTrace {
+                    stage: "stage0_fast_gate",
+                    reason: "clean_alphanumeric_bypass",
+                    triggered_leaves: Vec::new(),
+                    ast_hit_leaves: 0,
+                    crs_pl1_hits: 0,
+                    crs_pl2_hits: 0,
+                    total_leaves_scanned: 0,
+                    dag_views_generated: 0,
+                }),
             };
         }
 
@@ -239,10 +342,20 @@ impl FastSyntaxGuard {
                 max_benign_genre_prob: 0.0,
                 calibrated_score: (hit.confidence as f32) / 100.0,
                 top_family: hit.family,
+                explain: with_explain.then(|| ExplainTrace {
+                    stage: "stage2a_body_dfa",
+                    reason: hit.reason,
+                    triggered_leaves: Vec::new(),
+                    ast_hit_leaves: 0,
+                    crs_pl1_hits: 0,
+                    crs_pl2_hits: 0,
+                    total_leaves_scanned: 0,
+                    dag_views_generated: 0,
+                }),
             };
         }
 
-        // Stage 1: Structured Leaf Extraction (JSON, GraphQL, Form, Multipart, Cookie, Headers)
+        // Stage 1: Structured Leaf Extraction (JSON, GraphQL, Form, Multipart, Cookie, Headers + Depth-3 DAG)
         let leaves = crate::pipeline::extract_structured_leaves_with_cap(
             path_and_query,
             headers,
@@ -254,6 +367,20 @@ impl FastSyntaxGuard {
         if let Some(hit) =
             crate::pipeline::scan_leaves_deterministic_v13(&leaves, is_watch_surface)
         {
+            let explain = with_explain.then(|| {
+                let (triggered_leaves, dag_views) =
+                    build_explain_leaves(&leaves, path_and_query, headers, effective_body);
+                ExplainTrace {
+                    stage: "stage2a_leaf_dfa",
+                    reason: hit.reason,
+                    triggered_leaves,
+                    ast_hit_leaves: 0,
+                    crs_pl1_hits: 0,
+                    crs_pl2_hits: 0,
+                    total_leaves_scanned: leaves.len(),
+                    dag_views_generated: dag_views,
+                }
+            });
             return SyntaxVerdict {
                 action: if is_watch_surface {
                     SyntaxAction::Watch
@@ -266,6 +393,7 @@ impl FastSyntaxGuard {
                 max_benign_genre_prob: 0.0,
                 calibrated_score: (hit.confidence as f32) / 100.0,
                 top_family: hit.family,
+                explain,
             };
         }
 
@@ -332,6 +460,19 @@ impl FastSyntaxGuard {
                 max_benign_genre_prob: 0.0,
                 calibrated_score: 0.0,
                 top_family: "clean",
+                explain: with_explain.then(|| ExplainTrace {
+                    stage: "stage1_clean_leaves",
+                    reason: "no_suspicious_decoded_leaf",
+                    triggered_leaves: Vec::new(),
+                    ast_hit_leaves: 0,
+                    crs_pl1_hits: 0,
+                    crs_pl2_hits: 0,
+                    total_leaves_scanned: leaves.len(),
+                    dag_views_generated: leaves
+                        .iter()
+                        .filter(|l| l.key.ends_with("_b64") || l.key.ends_with("_dag"))
+                        .count(),
+                }),
             };
         }
 
@@ -353,6 +494,27 @@ impl FastSyntaxGuard {
             SyntaxAction::Allow
         };
 
+        let explain = with_explain.then(|| {
+            let (triggered_leaves, dag_views) =
+                build_explain_leaves(&leaves, path_and_query, headers, effective_body);
+            ExplainTrace {
+                stage: "stage3_neural_gbdt",
+                reason: if action == SyntaxAction::Allow {
+                    "below_watch_threshold"
+                } else if action == SyntaxAction::Watch {
+                    "watch_threshold_exceeded"
+                } else {
+                    "block_threshold_exceeded"
+                },
+                triggered_leaves,
+                ast_hit_leaves: all_sensors.ast_hit_leaves,
+                crs_pl1_hits: all_sensors.crs_pl1_total.round() as u32,
+                crs_pl2_hits: all_sensors.crs_pl2_sum.round() as u32,
+                total_leaves_scanned: leaves.len(),
+                dag_views_generated: dag_views,
+            }
+        });
+
         SyntaxVerdict {
             action,
             pregate_triggered: true,
@@ -365,6 +527,7 @@ impl FastSyntaxGuard {
             } else {
                 mapped_fam
             },
+            explain,
         }
     }
 }
@@ -433,6 +596,7 @@ pub fn needs_deep_scan_gate(
         || pq_low.contains("dockerfile")
         || (headers.len() > 24 && hdr_low.contains("multipart/"))
         || (headers.len() > 8 && hdr_low.contains("cookie:"))
+        || crate::pipeline::has_base64_candidate(path_and_query)
         || (!effective_body.is_empty() && {
             let bb = effective_body.as_bytes();
             memchr::memchr3(b'=', b'\\', b'$', bb).is_some()
@@ -442,7 +606,71 @@ pub fn needs_deep_scan_gate(
                 || effective_body.contains("java.")
                 || effective_body.contains("__schema")
                 || effective_body.contains("__type")
+                || crate::pipeline::has_base64_candidate(effective_body)
         })
+}
+
+fn build_explain_leaves(
+    leaves: &[crate::pipeline::LeafValue],
+    path_and_query: &str,
+    headers: &str,
+    effective_body: &str,
+) -> (Vec<ExplainLeaf>, usize) {
+    let mut dag_views = 0usize;
+    let mut out = Vec::new();
+    for lf in leaves {
+        let is_dag_extra = lf.key.ends_with("_b64") || lf.key.ends_with("_dag");
+        if is_dag_extra {
+            dag_views += 1;
+        }
+        if out.len() >= 8 {
+            continue;
+        }
+        let is_form = matches!(lf.channel, "query" | "form");
+        let is_path = lf.channel == "path";
+        let views = crate::pipeline::canonicalize_dag(&lf.raw, is_form, is_path, 2048);
+        let (provenance, dag_depth) = views
+            .iter()
+            .find(|v| v.text == lf.decoded)
+            .map(|v| (v.provenance, v.depth))
+            .unwrap_or_else(|| {
+                if lf.decoded != lf.raw {
+                    (crate::pipeline::PROV_URL, 1)
+                } else {
+                    (0, 0)
+                }
+            });
+        // Include DAG-derived leaves and leaves with trigger bytes / CRS hits / non-ASCII.
+        let interesting = is_dag_extra
+            || provenance != 0
+            || crate::features::has_trigger_bytes(&lf.decoded)
+            || crate::crs_dfa::scan_crs_content_mask(&lf.decoded) != 0
+            || lf.raw.bytes().any(|b| b >= 0x80);
+        if !interesting {
+            continue;
+        }
+        let haystack = match lf.channel {
+            "path" | "query" => path_and_query,
+            "header" | "cookie" => headers,
+            _ => effective_body,
+        };
+        let raw_span = if !lf.raw.is_empty() {
+            haystack.find(&lf.raw).map(|s| (s, s + lf.raw.len()))
+        } else {
+            None
+        };
+        let prev_end = floor_boundary_str(&lf.decoded, lf.decoded.len().min(160));
+        out.push(ExplainLeaf {
+            channel: lf.channel,
+            key: lf.key.clone(),
+            raw_span,
+            decoded_preview: lf.decoded[..prev_end].to_string(),
+            provenance,
+            provenance_labels: crate::pipeline::provenance_labels(provenance),
+            dag_depth,
+        });
+    }
+    (out, dag_views)
 }
 
 #[inline]

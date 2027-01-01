@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "fastsyntax-envoy"
+version = "13.3.0"
+edition = "2021"
+rust-version = "1.89"
+license = "Apache-2.0"
+description = "Native Envoy Dynamic Module (Envoy 1.34+) embedding FastSyntax in-process with zero Wasm/gRPC overhead"
+
+[lib]
+name = "fastsyntax_envoy"
+crate-type = ["cdylib"]
+
+[dependencies]
+fastsyntax = { path = "../.." }
+# Pin to the exact Envoy release tag matching the Envoy binary loading this .so.
+envoy-proxy-dynamic-modules-rust-sdk = { git = "https://github.com/envoyproxy/envoy", tag = "v1.34.14" }
