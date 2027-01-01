@@ -88,6 +88,7 @@ pub fn check_rfc_envelope(
     let hdr_low = headers.to_ascii_lowercase();
 
     // 1. WAFFLED Content-Type / Charset / Contradictory Parameter Differentials (ACSAC 2025)
+    let mut content_type_header_count = 0usize;
     for line in headers.lines() {
         let Some((hk, hv)) = line.split_once(':') else {
             continue;
@@ -95,6 +96,14 @@ pub fn check_rfc_envelope(
         let hkl = hk.trim().to_ascii_lowercase();
         let val = hv.trim();
         if hkl == "content-type" {
+            content_type_header_count += 1;
+            if content_type_header_count >= 2 {
+                return Some(DeterministicHit {
+                    family: "parser_diff",
+                    reason: "waffled_duplicate_content_type",
+                    confidence: 99,
+                });
+            }
             let ct_low = val.to_ascii_lowercase();
             let mut charset_cnt = 0usize;
             let mut boundary_cnt = 0usize;
@@ -102,6 +111,13 @@ pub fn check_rfc_envelope(
                 if let Some((pk, pv)) = seg.split_once('=') {
                     let pk = pk.trim();
                     let pv = pv.trim().trim_matches('"').trim();
+                    if pk.starts_with("boundary*") || pk.starts_with("charset*") {
+                        return Some(DeterministicHit {
+                            family: "parser_diff",
+                            reason: "waffled_rfc2231_continuation",
+                            confidence: 99,
+                        });
+                    }
                     if pk == "charset" {
                         charset_cnt += 1;
                         // Allowlist standard web charsets; reject legacy EBCDIC / UTF-7 / UTF-16 / UCS-2 / ISO-2022 / exotic encodings
@@ -866,6 +882,25 @@ pub fn extract_structured_leaves_with_cap(
 }
 
 fn expand_leaves_with_dag(leaves: &mut Vec<LeafValue>) {
+    // 4. WAFFLED embedded JSON inside query/form/cookie leaves + Gated Depth-3 DAG Canonicalizer.
+    let mut embedded_json_leaves = Vec::new();
+    for lf in leaves.iter() {
+        if embedded_json_leaves.len() >= 16 {
+            break;
+        }
+        if matches!(lf.channel, "query" | "form" | "cookie") {
+            let dt = lf.decoded.trim();
+            if dt.len() >= 7
+                && ((dt.starts_with('{') && dt.ends_with('}'))
+                    || (dt.starts_with('[') && dt.ends_with(']')))
+                && dt.contains("\":")
+            {
+                extract_json_leaves(dt, false, &mut embedded_json_leaves, 16, 2048);
+            }
+        }
+    }
+    leaves.extend(embedded_json_leaves);
+
     let mut dag_extra = Vec::new();
     const MAX_DAG_EXTRA_LEAVES: usize = 32;
     for lf in leaves.iter() {
@@ -889,8 +924,11 @@ fn expand_leaves_with_dag(leaves: &mut Vec<LeafValue>) {
             if dag_extra.len() >= MAX_DAG_EXTRA_LEAVES {
                 break;
             }
-            // Only emit derived views that actually added Base64 or multi-layer depth beyond lf.decoded.
-            if (v.provenance & (PROV_BASE64 | PROV_BASE64_URLSAFE | PROV_DEPTH_2 | PROV_DEPTH_3)) == 0 {
+            // Only emit derived views that actually added Base64, WorstFit, or multi-layer depth beyond lf.decoded.
+            if (v.provenance
+                & (PROV_BASE64 | PROV_BASE64_URLSAFE | PROV_WORSTFIT | PROV_DEPTH_2 | PROV_DEPTH_3))
+                == 0
+            {
                 continue;
             }
             let h = fnv1a_64(v.text.as_bytes());
@@ -983,6 +1021,12 @@ fn extract_json_leaves(
             }
             last_key = unesc;
         } else {
+            // Per-leaf fast gate: skip allocating/decoding strictly benign spaceless scalar values
+            // (IDs, SKUs, UUIDs, ISO timestamps, short alphanumeric tokens) that have zero metacharacters,
+            // zero encoding markers, and are not Base64Flat candidates.
+            if is_clean_scalar_leaf(raw_slice, &last_key) {
+                continue;
+            }
             // For long JSON values (> 4,096 B), collapse repetitive/numbered decoys BEFORE slicing so
             // 4 KB–64 KB padding never drops a quiet tail exploit; if STILL > 4,096 B (non-repetitive),
             // emit BOTH the suspicious-region 4,096 B leaf AND a dedicated 2,048 B tail leaf!
@@ -1496,6 +1540,87 @@ pub const PROV_DEPTH_2: u16 = 1 << 6;
 pub const PROV_DEPTH_3: u16 = 1 << 7;
 pub const PROV_JWT_EXEMPT: u16 = 1 << 8;
 pub const PROV_UUID_HEX_EXEMPT: u16 = 1 << 9;
+pub const PROV_WORSTFIT: u16 = 1 << 10;
+
+/// Zero-allocation per-leaf fast gate for JSON scalar values.
+/// Returns `true` ONLY when `raw` is a strictly safe spaceless identifier, UUID, ISO timestamp,
+/// email-like token, or short alphanumeric enum with zero syntactic metacharacters, zero encoding
+/// markers (`%`, `\`, `&`, non-ASCII), and not a Base64Flat candidate.
+#[inline]
+pub fn is_clean_scalar_leaf(raw: &str, key: &str) -> bool {
+    if raw.is_empty() {
+        return true;
+    }
+    if raw.len() > 128 {
+        return false;
+    }
+    // Never fast-skip security-sensitive parameter keys (redirects, SSRF, file paths, commands, queries).
+    if !key.is_empty() {
+        let kl = key.to_ascii_lowercase();
+        if matches!(
+            kl.as_str(),
+            "url" | "next" | "redirect" | "redirect_uri" | "return" | "return_url" | "goto"
+                | "dest" | "host" | "target" | "file" | "path" | "cmd" | "exec" | "query" | "q"
+                | "sql" | "filter" | "where" | "eval" | "script" | "html" | "template"
+        ) {
+            return false;
+        }
+    }
+    let b = raw.as_bytes();
+    if b[0] == b'.' || b[0] == b'$' || raw.starts_with("__") || raw.contains("..") {
+        return false;
+    }
+    // All bytes must be strictly safe ASCII identifier/timestamp/email characters (no spaces, quotes,
+    // slashes, operators, %, \, &, $, <, >, ;, |, (, ), {, }, [, ], =, +, ?, *, !, ~, #, `, ', ").
+    let mut has_colon = false;
+    for &c in b {
+        if c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.' | b'@') {
+            continue;
+        }
+        if c == b':' {
+            has_colon = true;
+            continue;
+        }
+        return false;
+    }
+    // Only allow `:` in ISO-8601 timestamps (e.g. `2026-12-31T10:00:00Z`), never `javascript:`/`file:`.
+    if has_colon {
+        let is_iso_ts = b.len() >= 19
+            && b.len() <= 32
+            && b[0..4].iter().all(|c| c.is_ascii_digit())
+            && b[4] == b'-'
+            && b[7] == b'-'
+            && matches!(b[10], b'T' | b't');
+        if !is_iso_ts {
+            return false;
+        }
+    }
+    // Guard against restricted filenames/extensions (`.env`, `.bak`, `.sql`, `.php`, `.sh`, etc.)
+    if raw.contains('.') {
+        let low = raw.to_ascii_lowercase();
+        if low.ends_with(".php")
+            || low.ends_with(".sh")
+            || low.ends_with(".sql")
+            || low.ends_with(".env")
+            || low.ends_with(".bak")
+            || low.ends_with(".ini")
+            || low.ends_with(".conf")
+            || low.ends_with(".log")
+            || low.ends_with(".yml")
+            || low.ends_with(".pem")
+            || low.ends_with(".key")
+            || low.contains("java.")
+            || low.contains("etc.")
+        {
+            return false;
+        }
+    }
+    // Guard against unpadded Base64Flat payloads disguised as pure alphanumeric strings.
+    if raw.len() >= 12 && has_base64_candidate(raw) {
+        return false;
+    }
+    true
+}
 
 /// Human-readable labels for a `DecodeProvenance` bitmask (used by `ExplainTrace`).
 pub fn provenance_labels(mask: u16) -> Vec<&'static str> {
@@ -1510,6 +1635,7 @@ pub fn provenance_labels(mask: u16) -> Vec<&'static str> {
     if (mask & PROV_DEPTH_3) != 0 { out.push("depth_3"); }
     if (mask & PROV_JWT_EXEMPT) != 0 { out.push("jwt_exempt"); }
     if (mask & PROV_UUID_HEX_EXEMPT) != 0 { out.push("uuid_or_hex_exempt"); }
+    if (mask & PROV_WORSTFIT) != 0 { out.push("worstfit_bestfit"); }
     out
 }
 
@@ -1824,6 +1950,36 @@ pub fn canonicalize_dag(raw: &str, is_form: bool, is_path: bool, max_len: usize)
                         depth: next_depth,
                     });
                     queue.push_back((decoded_b64, step_prov, next_depth));
+                }
+            }
+        }
+        // Branch C: Trigger-gated WorstFit Windows ANSI best-fit shadow view (DEVCORE 2025:
+        // CVE-2024-4577 `%AD` / U+00AD soft hyphen -> `-`, fullwidth dots/slashes -> `.`/`\`).
+        if cur.contains('\u{00AD}')
+            || cur.contains('\u{2216}')
+            || cur.contains('\u{FF0E}')
+            || cur.contains('\u{FF3C}')
+            || cur.contains("%ad")
+            || cur.contains("%AD")
+        {
+            let mapped = cur
+                .replace("%ad", "-")
+                .replace("%AD", "-")
+                .replace('\u{00AD}', "-")
+                .replace('\u{2216}', "\\")
+                .replace('\u{FF3C}', "\\")
+                .replace('\u{FF0E}', ".");
+            if mapped != cur && !mapped.is_empty() {
+                let step_prov = prov | PROV_WORSTFIT | depth_bit;
+                let h = fnv1a_64(mapped.as_bytes());
+                if !seen_hashes.contains(&h) && out.len() < MAX_VIEWS {
+                    seen_hashes.push(h);
+                    out.push(DagView {
+                        text: mapped.clone(),
+                        provenance: step_prov,
+                        depth: next_depth,
+                    });
+                    queue.push_back((mapped, step_prov, next_depth));
                 }
             }
         }

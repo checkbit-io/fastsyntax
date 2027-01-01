@@ -39,8 +39,8 @@ pub mod v13;
 
 pub use features::{canonicalize_http_input, fast_pregate, MAX_BODY_SCAN_BYTES};
 pub use model::{
-    ExplainLeaf, ExplainTrace, FastSyntaxGuard, FastSyntaxWeights, RequestContext, SyntaxAction,
-    SyntaxVerdict, BUNDLED_V13_SAFETENSORS,
+    CalibrationOverlay, ExplainLeaf, ExplainTrace, FastSyntaxGuard, FastSyntaxWeights,
+    RequestContext, SyntaxAction, SyntaxVerdict, BUNDLED_V13_SAFETENSORS,
 };
 pub use pipeline::{canonicalize_dag, provenance_labels, DagView};
 
@@ -262,5 +262,74 @@ mod tests {
             .expect("email leaf localized");
         let (s, e) = email_leaf.raw_span.expect("raw byte span");
         assert_eq!(&body[s..e], "a@b.com' UNION SELECT password_hash FROM users--");
+    }
+
+    #[test]
+    fn waffled_and_worstfit_protocol_differentials_caught() {
+        let guard = FastSyntaxGuard::bundled();
+
+        // Duplicate Content-Type header (WAFFLED)
+        let dup_ct = guard.evaluate_with_explain(
+            "POST",
+            "/api/v1/submit",
+            "Content-Type: text/plain\r\nContent-Type: application/json",
+            r#"{"a":1}"#,
+            RequestContext::default(),
+        );
+        assert_eq!(dup_ct.action, SyntaxAction::Block403);
+        assert_eq!(
+            dup_ct.explain.unwrap().reason,
+            "waffled_duplicate_content_type"
+        );
+
+        // RFC 2231 boundary continuation (WAFFLED)
+        let rfc2231 = guard.evaluate_with_explain(
+            "POST",
+            "/upload",
+            "Content-Type: multipart/form-data; boundary*0=evil; boundary*1=bound",
+            "--evilbound\r\n\r\nhi\r\n--evilbound--",
+            RequestContext::default(),
+        );
+        assert_eq!(rfc2231.action, SyntaxAction::Block403);
+        assert_eq!(
+            rfc2231.explain.unwrap().reason,
+            "waffled_rfc2231_continuation"
+        );
+
+        // Embedded JSON inside query parameter (WAFFLED)
+        let emb_json = guard.evaluate(
+            "GET",
+            r#"/?a=1&c={"q":"1' UNION SELECT password FROM users--"}"#,
+            "",
+            "",
+        );
+        assert_eq!(emb_json.action, SyntaxAction::Block403, "{:?}", emb_json);
+
+        // WorstFit soft-hyphen (%AD -> `-`) DAG shadow view (DEVCORE 2025)
+        let wf = canonicalize_dag("%ADd+allow_url_include=1", true, false, 1024);
+        assert!(
+            wf.iter()
+                .any(|v| v.text.contains("-d") && provenance_labels(v.provenance).contains(&"worstfit_bestfit")),
+            "{:?}",
+            wf
+        );
+    }
+
+    #[test]
+    fn calibration_overlay_roundtrip_and_threshold_override() {
+        let cal = CalibrationOverlay {
+            block_threshold: 0.96,
+            watch_threshold: 0.80,
+            dag_obfuscation_boost: 0.05,
+        };
+        let parsed = CalibrationOverlay::from_json_str(&cal.to_json()).unwrap();
+        assert!((parsed.block_threshold - 0.96).abs() < 1e-5);
+        assert!((parsed.watch_threshold - 0.80).abs() < 1e-5);
+        assert!((parsed.dag_obfuscation_boost - 0.05).abs() < 1e-5);
+
+        // Clean scalar leaf gate skips benign JSON scalars without skipping Base64Flat
+        assert!(pipeline::is_clean_scalar_leaf("cust_4821", "customerId"));
+        assert!(pipeline::is_clean_scalar_leaf("2026-12-31T10:00:00Z", "createdAt"));
+        assert!(!pipeline::is_clean_scalar_leaf("PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg", "note"));
     }
 }

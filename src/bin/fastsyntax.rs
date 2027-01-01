@@ -4,7 +4,8 @@ use std::process;
 use std::time::Instant;
 
 use fastsyntax::{
-    FastSyntaxGuard, RequestContext, SyntaxAction, SyntaxVerdict, BUNDLED_V13_SAFETENSORS,
+    CalibrationOverlay, FastSyntaxGuard, RequestContext, SyntaxAction, SyntaxVerdict,
+    BUNDLED_V13_SAFETENSORS,
 };
 
 fn print_usage() {
@@ -15,6 +16,7 @@ fastsyntax v{} - 121.82 KB pure-Rust hybrid HTTP syntax filter (SafeTensors)
 USAGE:
   fastsyntax demo [--model <file.safetensors>]
   fastsyntax score [OPTIONS]
+  fastsyntax calibrate --benign <shadow.jsonl> [OPTIONS]
   fastsyntax inspect [--model <file.safetensors>]
   fastsyntax bench [--iters <N>] [--model <file.safetensors>]
 
@@ -25,8 +27,17 @@ SCORE OPTIONS:
   --body <STRING>        Request body (use \"-\" to read from stdin)
   --watch-only           Evaluate in non-blocking watch mode (never emits Block403)
   --explain              Include structured ExplainTrace (leaf spans, decode provenance, sensors)
+  --calibration <FILE>   Apply per-deployment CalibrationOverlay JSON (from `fastsyntax calibrate`)
   --model <FILE>         Load custom SafeTensors file instead of bundled v13.3
   --json                 Emit structured JSON output
+
+CALIBRATE OPTIONS:
+  --benign <FILE>        Benign shadow traffic JSONL (fields: method, path, headers, body)
+  --attacks <FILE>       Optional attack JSONL to report recall before/after calibration
+  --fpr-budget <FLOAT>   Target benign block FPR ceiling (default: 0.005)
+  --watch-budget <FLOAT> Target benign watch FPR ceiling (default: 0.02)
+  --dag-boost <FLOAT>    Additive score boost for multi-layer/Base64 DAG views (default: 0.05)
+  --out <FILE>           Write CalibrationOverlay JSON to disk
   -h, --help             Show this help message
   -V, --version          Print version",
         env!("CARGO_PKG_VERSION")
@@ -235,6 +246,7 @@ fn cmd_score(args: &[String]) {
     let mut explain = false;
     let mut json_out = false;
     let mut model_path: Option<String> = None;
+    let mut cal_path: Option<String> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -274,6 +286,10 @@ fn cmd_score(args: &[String]) {
                 json_out = true;
                 i += 1;
             }
+            "--calibration" if i + 1 < args.len() => {
+                cal_path = Some(args[i + 1].clone());
+                i += 2;
+            }
             "--model" if i + 1 < args.len() => {
                 model_path = Some(args[i + 1].clone());
                 i += 2;
@@ -289,7 +305,14 @@ fn cmd_score(args: &[String]) {
         }
     }
 
-    let guard = load_guard(model_path.as_deref());
+    let mut guard = load_guard(model_path.as_deref());
+    if let Some(cp) = cal_path.as_deref() {
+        let cal = CalibrationOverlay::from_file(cp).unwrap_or_else(|e| {
+            eprintln!("error: {}", e);
+            process::exit(2);
+        });
+        guard = guard.with_calibration(cal);
+    }
     let hdr_str = headers.join("\r\n");
     let t0 = Instant::now();
     let ctx = RequestContext { watch_only };
@@ -495,6 +518,227 @@ fn cmd_bench(args: &[String]) {
     }
 }
 
+fn extract_json_str_field(line: &str, field: &str) -> String {
+    let needle = format!("\"{}\"", field);
+    let Some(pos) = line.find(&needle) else {
+        return String::new();
+    };
+    let rest = &line[pos + needle.len()..];
+    let Some(colon) = rest.find(':') else {
+        return String::new();
+    };
+    let after = rest[colon + 1..].trim_start();
+    if !after.starts_with('"') {
+        return String::new();
+    }
+    let bytes = after.as_bytes();
+    let mut out = String::new();
+    let mut i = 1usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            match bytes[i + 1] {
+                b'"' => { out.push('"'); i += 2; }
+                b'\\' => { out.push('\\'); i += 2; }
+                b'n' => { out.push('\n'); i += 2; }
+                b'r' => { out.push('\r'); i += 2; }
+                b't' => { out.push('\t'); i += 2; }
+                b'/' => { out.push('/'); i += 2; }
+                b'u' if i + 5 < bytes.len() => {
+                    if let Ok(code) = u32::from_str_radix(&after[i + 2..i + 6], 16) {
+                        if let Some(ch) = char::from_u32(code) {
+                            out.push(ch);
+                        }
+                    }
+                    i += 6;
+                }
+                _ => { out.push(bytes[i + 1] as char); i += 2; }
+            }
+        } else if bytes[i] == b'"' {
+            break;
+        } else {
+            let ch = after[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn json_is_attack_flag(line: &str) -> Option<bool> {
+    if let Some(pos) = line.find("\"is_attack\"") {
+        let after = &line[pos + 11..];
+        if let Some(colon) = after.find(':') {
+            let v = after[colon + 1..].trim_start();
+            if v.starts_with("true") || v.starts_with('1') {
+                return Some(true);
+            }
+            if v.starts_with("false") || v.starts_with('0') {
+                return Some(false);
+            }
+        }
+    }
+    None
+}
+
+fn cmd_calibrate(args: &[String]) {
+    let mut benign_path: Option<String> = None;
+    let mut attacks_path: Option<String> = None;
+    let mut out_path: Option<String> = None;
+    let mut model_path: Option<String> = None;
+    let mut fpr_budget: f64 = 0.005;
+    let mut watch_budget: f64 = 0.02;
+    let mut dag_boost: f32 = 0.05;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--benign" if i + 1 < args.len() => { benign_path = Some(args[i + 1].clone()); i += 2; }
+            "--attacks" if i + 1 < args.len() => { attacks_path = Some(args[i + 1].clone()); i += 2; }
+            "--out" if i + 1 < args.len() => { out_path = Some(args[i + 1].clone()); i += 2; }
+            "--model" if i + 1 < args.len() => { model_path = Some(args[i + 1].clone()); i += 2; }
+            "--fpr-budget" if i + 1 < args.len() => {
+                fpr_budget = args[i + 1].parse().unwrap_or(0.005);
+                i += 2;
+            }
+            "--watch-budget" if i + 1 < args.len() => {
+                watch_budget = args[i + 1].parse().unwrap_or(0.02);
+                i += 2;
+            }
+            "--dag-boost" if i + 1 < args.len() => {
+                dag_boost = args[i + 1].parse().unwrap_or(0.05);
+                i += 2;
+            }
+            "-h" | "--help" => { print_usage(); return; }
+            other => {
+                eprintln!("error: unknown or incomplete argument '{}'", other);
+                process::exit(2);
+            }
+        }
+    }
+    let Some(bp) = benign_path else {
+        eprintln!("error: `calibrate` requires --benign <shadow.jsonl>");
+        process::exit(2);
+    };
+
+    let guard = load_guard(model_path.as_deref());
+    let raw_benign = std::fs::read_to_string(&bp).unwrap_or_else(|e| {
+        eprintln!("error: failed reading '{}': {}", bp, e);
+        process::exit(2);
+    });
+
+    let mut benign_total = 0usize;
+    let mut benign_det_blocks = 0usize;
+    let mut benign_default_blocks = 0usize;
+    let mut ml_scores: Vec<f32> = Vec::new();
+    let mut benign_rows: Vec<(String, String, String, String)> = Vec::new();
+
+    for line in raw_benign.lines() {
+        let lt = line.trim();
+        if lt.is_empty() { continue; }
+        if json_is_attack_flag(lt) == Some(true) { continue; }
+        let m = { let s = extract_json_str_field(lt, "method"); if s.is_empty() { "GET".to_string() } else { s } };
+        let p = { let s = extract_json_str_field(lt, "path"); if s.is_empty() { "/".to_string() } else { s } };
+        let h = extract_json_str_field(lt, "headers");
+        let b = extract_json_str_field(lt, "body");
+        let v = guard.evaluate(&m, &p, &h, &b);
+        benign_total += 1;
+        if v.action == SyntaxAction::Block403 {
+            benign_default_blocks += 1;
+        }
+        if v.deterministic && v.action == SyntaxAction::Block403 {
+            benign_det_blocks += 1;
+        } else {
+            ml_scores.push(v.calibrated_score);
+        }
+        benign_rows.push((m, p, h, b));
+    }
+
+    if benign_total == 0 {
+        eprintln!("error: zero benign rows found in '{}'", bp);
+        process::exit(2);
+    }
+
+    ml_scores.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let allowed_ml_fp = ((benign_total as f64) * fpr_budget).floor() as usize;
+    let allowed_ml_fp = allowed_ml_fp.saturating_sub(benign_det_blocks);
+    let block_th = if allowed_ml_fp >= ml_scores.len() {
+        guard.weights.block_threshold()
+    } else {
+        let idx = ml_scores.len().saturating_sub(allowed_ml_fp + 1);
+        (ml_scores[idx] + 0.002).clamp(guard.weights.block_threshold(), 0.9995)
+    };
+
+    let allowed_watch = ((benign_total as f64) * watch_budget.max(fpr_budget)).floor() as usize;
+    let watch_th = if allowed_watch >= ml_scores.len() {
+        guard.weights.watch_threshold().min(block_th)
+    } else {
+        let idx = ml_scores.len().saturating_sub(allowed_watch + 1);
+        (ml_scores[idx] + 0.001).clamp(guard.weights.watch_threshold(), block_th)
+    };
+
+    let cal = CalibrationOverlay {
+        block_threshold: block_th,
+        watch_threshold: watch_th,
+        dag_obfuscation_boost: dag_boost.clamp(0.0, 0.25),
+    };
+    let cal_guard = guard.clone().with_calibration(cal);
+    let mut cal_benign_blocks = 0usize;
+    for (m, p, h, b) in &benign_rows {
+        if cal_guard.evaluate(m, p, h, b).action == SyntaxAction::Block403 {
+            cal_benign_blocks += 1;
+        }
+    }
+
+    println!("FastSyntax In-Domain Calibration Summary");
+    println!("  Benign shadow rows : {}", benign_total);
+    println!("  Target FPR budget  : {:.3}%", fpr_budget * 100.0);
+    println!("  Default threshold  : block={:.4} watch={:.4}", guard.weights.block_threshold(), guard.weights.watch_threshold());
+    println!("  Calibrated overlay : block={:.4} watch={:.4} dag_boost={:.3}", cal.block_threshold, cal.watch_threshold, cal.dag_obfuscation_boost);
+    println!(
+        "  Benign FPR         : {}/{} ({:.2}%) -> {}/{} ({:.2}%) [det floor: {}]",
+        benign_default_blocks, benign_total, (benign_default_blocks as f64 / benign_total as f64) * 100.0,
+        cal_benign_blocks, benign_total, (cal_benign_blocks as f64 / benign_total as f64) * 100.0,
+        benign_det_blocks
+    );
+
+    if let Some(ap) = attacks_path {
+        let raw_atk = std::fs::read_to_string(&ap).unwrap_or_else(|e| {
+            eprintln!("error: failed reading '{}': {}", ap, e);
+            process::exit(2);
+        });
+        let mut atk_total = 0usize;
+        let mut def_blk = 0usize;
+        let mut cal_blk = 0usize;
+        for line in raw_atk.lines() {
+            let lt = line.trim();
+            if lt.is_empty() { continue; }
+            if json_is_attack_flag(lt) == Some(false) { continue; }
+            let m = { let s = extract_json_str_field(lt, "method"); if s.is_empty() { "GET".to_string() } else { s } };
+            let p = { let s = extract_json_str_field(lt, "path"); if s.is_empty() { "/".to_string() } else { s } };
+            let h = extract_json_str_field(lt, "headers");
+            let b = extract_json_str_field(lt, "body");
+            atk_total += 1;
+            if guard.evaluate(&m, &p, &h, &b).action == SyntaxAction::Block403 { def_blk += 1; }
+            if cal_guard.evaluate(&m, &p, &h, &b).action == SyntaxAction::Block403 { cal_blk += 1; }
+        }
+        if atk_total > 0 {
+            println!(
+                "  Attack Recall      : {}/{} ({:.2}%) -> {}/{} ({:.2}%)",
+                def_blk, atk_total, (def_blk as f64 / atk_total as f64) * 100.0,
+                cal_blk, atk_total, (cal_blk as f64 / atk_total as f64) * 100.0
+            );
+        }
+    }
+
+    if let Some(op) = out_path {
+        std::fs::write(&op, cal.to_json()).unwrap_or_else(|e| {
+            eprintln!("error: failed writing '{}': {}", op, e);
+            process::exit(2);
+        });
+        println!("  Saved overlay to   : {}", op);
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
@@ -504,6 +748,7 @@ fn main() {
     match args[1].as_str() {
         "demo" => cmd_demo(&args[2..]),
         "score" => cmd_score(&args[2..]),
+        "calibrate" => cmd_calibrate(&args[2..]),
         "inspect" => cmd_inspect(&args[2..]),
         "bench" => cmd_bench(&args[2..]),
         "-h" | "--help" | "help" => print_usage(),

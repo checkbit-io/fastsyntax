@@ -13,10 +13,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run test suite
-        run: cargo test --locked
+        run: cargo test --workspace --locked
       - name: Run release tests & CLI smoke check
         run: |
-          cargo test --release --locked
+          cargo test --release --workspace --locked
+          cargo build --release -p fastsyntax-ffi --locked
           cargo run --release --locked -- inspect
           cargo run --release --locked -- demo
           cargo run --release --locked --example basic

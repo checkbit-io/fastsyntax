@@ -122,10 +122,67 @@ impl FastSyntaxWeights {
     }
 }
 
+/// Optional per-deployment calibration overlay fitted on an operator's own shadow traffic
+/// via `fastsyntax calibrate --benign shadow.jsonl --fpr-budget 0.001 --out cal.json`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CalibrationOverlay {
+    pub block_threshold: f32,
+    pub watch_threshold: f32,
+    /// Optional additive score boost applied when multi-layer/Base64/WorstFit DAG decoding fired.
+    pub dag_obfuscation_boost: f32,
+}
+
+impl CalibrationOverlay {
+    pub fn to_json(&self) -> String {
+        format!(
+            "{{\"version\":1,\"block_threshold\":{:.6},\"watch_threshold\":{:.6},\"dag_obfuscation_boost\":{:.6}}}\n",
+            self.block_threshold, self.watch_threshold, self.dag_obfuscation_boost
+        )
+    }
+
+    pub fn from_json_str(s: &str) -> Result<Self, String> {
+        let parse_f32 = |key: &str| -> Result<f32, String> {
+            let needle = format!("\"{}\"", key);
+            let pos = s
+                .find(&needle)
+                .ok_or_else(|| format!("missing field '{}' in calibration JSON", key))?;
+            let after = &s[pos + needle.len()..];
+            let colon = after
+                .find(':')
+                .ok_or_else(|| format!("missing ':' after '{}'", key))?;
+            let num_start = after[colon + 1..].trim_start();
+            let end = num_start
+                .find(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | 'e' | 'E')))
+                .unwrap_or(num_start.len());
+            num_start[..end]
+                .parse::<f32>()
+                .map_err(|_| format!("invalid float for '{}'", key))
+        };
+        let block_threshold = parse_f32("block_threshold")?;
+        let watch_threshold = parse_f32("watch_threshold")?;
+        let dag_obfuscation_boost = parse_f32("dag_obfuscation_boost").unwrap_or(0.0);
+        if !(0.0..=1.0).contains(&block_threshold) || !(0.0..=1.0).contains(&watch_threshold) {
+            return Err("calibration thresholds must be in [0.0, 1.0]".to_string());
+        }
+        Ok(Self {
+            block_threshold,
+            watch_threshold: watch_threshold.min(block_threshold),
+            dag_obfuscation_boost: dag_obfuscation_boost.clamp(0.0, 0.25),
+        })
+    }
+
+    pub fn from_file(path: &str) -> Result<Self, String> {
+        let s = std::fs::read_to_string(path)
+            .map_err(|e| format!("failed to read calibration '{}': {}", path, e))?;
+        Self::from_json_str(&s)
+    }
+}
+
 /// Lock-free, thread-safe FastSyntax v13.3 HTTP request evaluator.
 #[derive(Clone, Debug)]
 pub struct FastSyntaxGuard {
     pub weights: Arc<FastSyntaxWeights>,
+    pub calibration: Option<CalibrationOverlay>,
 }
 
 impl FastSyntaxGuard {
@@ -135,7 +192,16 @@ impl FastSyntaxGuard {
 
     pub fn from_arc(weights: Arc<FastSyntaxWeights>) -> Self {
         crate::crs_regex::warmup();
-        Self { weights }
+        Self {
+            weights,
+            calibration: None,
+        }
+    }
+
+    /// Attach a per-deployment `CalibrationOverlay` (fitted via `fastsyntax calibrate`).
+    pub fn with_calibration(mut self, cal: CalibrationOverlay) -> Self {
+        self.calibration = Some(cal);
+        self
     }
 
     /// Load the compiled-in `fastsyntax-v13.3.safetensors` (`124,746 B`) bundle.
@@ -165,13 +231,15 @@ impl FastSyntaxGuard {
         headers: &str,
         body: &str,
     ) -> SyntaxVerdict {
-        Self::evaluate_stateless(
+        Self::evaluate_stateless_inner(
             &self.weights,
+            self.calibration,
             method,
             path_and_query,
             headers,
             body,
             RequestContext::default(),
+            false,
         )
     }
 
@@ -186,6 +254,7 @@ impl FastSyntaxGuard {
     ) -> SyntaxVerdict {
         Self::evaluate_stateless_inner(
             &self.weights,
+            self.calibration,
             method,
             path_and_query,
             headers,
@@ -207,6 +276,7 @@ impl FastSyntaxGuard {
     ) -> SyntaxVerdict {
         Self::evaluate_stateless_inner(
             &self.weights,
+            self.calibration,
             method,
             path_and_query,
             headers,
@@ -225,11 +295,21 @@ impl FastSyntaxGuard {
         body: &str,
         ctx: RequestContext,
     ) -> SyntaxVerdict {
-        Self::evaluate_stateless_inner(weights, method, path_and_query, headers, body, ctx, false)
+        Self::evaluate_stateless_inner(
+            weights,
+            None,
+            method,
+            path_and_query,
+            headers,
+            body,
+            ctx,
+            false,
+        )
     }
 
     fn evaluate_stateless_inner(
         weights: &FastSyntaxWeights,
+        calibration: Option<CalibrationOverlay>,
         method: &str,
         path_and_query: &str,
         headers: &str,
@@ -477,18 +557,31 @@ impl FastSyntaxGuard {
         }
 
         let v13 = &weights.model;
-        let (calibrated, v13_fam_idx, raw_atk_p, max_ben_p, _meta_x) =
+        let (mut calibrated, v13_fam_idx, raw_atk_p, max_ben_p, _meta_x) =
             v13.evaluate_request(&selected, &all_sensors);
+        let (block_th, watch_th) = match calibration {
+            Some(cal) => {
+                if cal.dag_obfuscation_boost > 0.0
+                    && leaves
+                        .iter()
+                        .any(|l| l.key.ends_with("_b64") || l.key.ends_with("_dag"))
+                {
+                    calibrated = (calibrated + cal.dag_obfuscation_boost).min(0.9999);
+                }
+                (cal.block_threshold, cal.watch_threshold)
+            }
+            None => (v13.block_threshold, v13.watch_threshold),
+        };
         let mapped_fam = crate::gbdt::family_name(v13_fam_idx);
         let action = if is_watch_surface {
-            if calibrated >= v13.watch_threshold {
+            if calibrated >= watch_th {
                 SyntaxAction::Watch
             } else {
                 SyntaxAction::Allow
             }
-        } else if calibrated >= v13.block_threshold {
+        } else if calibrated >= block_th {
             SyntaxAction::Block403
-        } else if calibrated >= v13.watch_threshold {
+        } else if calibrated >= watch_th {
             SyntaxAction::Watch
         } else {
             SyntaxAction::Allow
