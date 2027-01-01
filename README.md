@@ -10,7 +10,7 @@ FastSyntax inspects incoming HTTP requests for web attacks like SQL injection, X
 
 ## Try It in 30 Seconds
 
-### With Rust (1.85+)
+### With Rust (1.89+)
 
 ```bash
 git clone https://github.com/checkbit-io/fastsyntax.git
@@ -25,7 +25,7 @@ cargo run --release -- score \
   --path /api/v1/query \
   --header "Content-Type: application/json" \
   --body '{"email":"a@b.com'\'' UNION SELECT password_hash FROM users--"}' \
-  --json
+  --explain --json
 ```
 
 ### With Docker
@@ -35,7 +35,7 @@ docker build -t fastsyntax .
 docker run --rm fastsyntax demo
 ```
 
-Other CLI commands: `fastsyntax inspect` (model info) and `fastsyntax bench` (local latency test).
+Other CLI commands: `fastsyntax calibrate --benign shadow.jsonl --fpr-budget 0.005 --out cal.json` (in-domain threshold calibration), `fastsyntax inspect` (model info), and `fastsyntax bench` (local latency test).
 
 ---
 
@@ -60,7 +60,13 @@ match verdict.action {
 }
 ```
 
-Use `RequestContext { watch_only: true }` with `evaluate_with_context(...)` to monitor a route without blocking traffic. See [examples/basic.rs](examples/basic.rs) for a complete runnable example.
+Use `RequestContext { watch_only: true }` with `evaluate_with_context(...)` to monitor a route without blocking traffic, `evaluate_with_explain(...)` for structured leaf/span/provenance traces, or `with_calibration(...)` to apply a `fastsyntax calibrate` overlay. See [examples/basic.rs](examples/basic.rs) for a complete runnable example.
+
+### Embed in Envoy, C, or Go
+
+- **Envoy Dynamic Module (Envoy 1.34+):** [bindings/envoy](bindings/envoy/README.md) builds a native in-process `.so` (`67.3 MiB` Envoy container RSS, zero Wasm VM or gRPC sidecar hop).
+- **Frozen C-ABI (`libfastsyntax_ffi`):** [bindings/ffi](bindings/ffi/include/fastsyntax.h) exposes `ABI v1` with `catch_unwind` panic guards for C/C++, NGINX, and Panama FFM.
+- **Go:** [bindings/go](bindings/go/README.md) wraps `libfastsyntax_ffi` for Go reverse proxies.
 
 ---
 
@@ -87,8 +93,8 @@ Tested in 4-CPU Docker containers across 16,447 requests (real browser traffic, 
 
 ## Good to Know (Limitations)
 
-- **Plain-text server logs:** FastSyntax handles raw HTML emails and long prose cleanly, but flags `32%` of unseen 8 KB plain-text access logs. Run log-ingestion routes in `watch_only` mode.
-- **Base64-encoded attacks:** FastSyntax does not speculatively Base64-decode opaque fields (to avoid breaking JWTs and tokens), so Base64-only test suites score lower (`30.2%` on GoTestWAF `Base64Flat`).
+- **Plain-text server logs:** FastSyntax handles raw HTML emails and long prose cleanly, but at the default global threshold (`0.720`) flags `32%` of unseen 8 KB plain-text access logs. Run log-ingestion routes in `watch_only` mode or fit a per-service overlay with `fastsyntax calibrate --benign shadow.jsonl --fpr-budget 0.005` (cuts Blind Holdout G benign FPR from `4.71%` to `0.43%`).
+- **Base64-encoded attacks:** v13.4 adds a bounded depth-3 DAG canonicalizer with JWT/UUID/hex-digest exemptions, lifting GoTestWAF `Base64Flat` recall from `30.2%` to `71.9%` with zero added false positives, though heavily custom binary/double-packed encodings can still evade stateless syntax filters.
 - **Defense in depth:** Like any stateless payload filter, FastSyntax complements (and never replaces) parameterized queries, output encoding, and authorization checks. See [SECURITY.md](SECURITY.md).
 
 ---

@@ -1,10 +1,11 @@
-FROM rust:1.85-slim AS builder
+FROM rust:1-slim AS builder
 
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY examples ./examples
 COPY models ./models
+COPY bindings/ffi ./bindings/ffi
 
 RUN cargo build --release --locked --bin fastsyntax
 
